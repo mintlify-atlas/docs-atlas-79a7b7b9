@@ -1,0 +1,147 @@
+---
+title: "System management"
+description: "Managing tenants, customers, users, and certificates in IoTSharp — role-scoped administrative functions for the full organizational hierarchy."
+---
+
+System Management contains the administrative functions that control who can access IoTSharp and how the platform is organized. The menu items you see depend on your role — different sections are available to SystemAdmin, TenantAdmin, and CustomerAdmin.
+
+## Organizational structure
+
+IoTSharp uses a three-tier hierarchy:
+
+```
+Platform
+└── Tenant (managed by SystemAdmin)
+    └── Customer (managed by TenantAdmin)
+        └── User (managed by CustomerAdmin)
+```
+
+- **Tenant** — the top-level business entity on the platform. A tenant is typically a company or a deployment boundary. All data, devices, and rules belong to a tenant.
+- **Customer** — a subdivision within a tenant. Customers often represent departments, projects, or end-customers of a service provider running IoTSharp. Devices and users are always assigned to a customer.
+- **User** — an individual who can log in. Users belong to a customer and are assigned a role that determines their access level.
+
+## Role-scoped access
+
+<Tabs>
+  <Tab title="SystemAdmin">
+    SystemAdmin is the platform-level administrator. This role can see and manage all tenants and is responsible for top-level certificate infrastructure.
+
+    **Available menu items:**
+    - System Management → Certificate Management
+    - System Management → Tenant List
+
+    ### Tenant list
+
+    The tenant list shows every tenant registered on the platform. From this view, a SystemAdmin can:
+
+    - Create a new tenant
+    - View tenant details (name, contact, region)
+    - Disable or delete a tenant
+
+    <Warning>
+      Disabling a tenant prevents all users under that tenant from logging in. Deleting a tenant is irreversible and removes all associated customers, users, devices, and data.
+    </Warning>
+
+    ### Certificate management
+
+    The certificate management section governs the X.509 certificate infrastructure used for secure device connections over MQTT TLS.
+
+    From this section, a SystemAdmin can:
+
+    - View the currently configured CA certificate and its expiry date
+    - Manage the trust chain for device certificates
+    - Review which devices have been issued client certificates signed by the platform CA
+
+    <Note>
+      The CA certificate file path and MQTT TLS port are configured in the platform's `appsettings.json`. Certificate management in the UI reflects what is currently active based on that configuration.
+    </Note>
+
+    **Security recommendations:**
+
+    - Rotate the CA certificate before it expires and re-issue device certificates accordingly.
+    - Use dedicated CA certificates per deployment environment (production vs. staging).
+    - Include certificate audits in your regular security review schedule.
+    - Avoid using long-lived CA certificates with very broad subject names.
+  </Tab>
+  <Tab title="TenantAdmin">
+    TenantAdmin manages the organizational structure within a single tenant. This role creates and maintains customers.
+
+    **Available menu items:**
+    - System Management → Customer List
+
+    ### Customer list
+
+    The customer list shows all customers within the TenantAdmin's tenant. From this view, a TenantAdmin can:
+
+    - Create a new customer (providing name, contact details, city, and province)
+    - Edit customer information
+    - View the users and devices associated with a customer
+    - Delete a customer
+
+    <Warning>
+      Deleting a customer removes all users, devices, assets, and data under that customer. Ensure you have exported or archived any data you need to retain before proceeding.
+    </Warning>
+
+    **Planning customer boundaries:**
+
+    - Define customer boundaries before onboarding devices. Moving a device between customers requires deleting and re-creating it.
+    - Use customer divisions that align with your organizational or contractual structure (e.g., one customer per site, or one customer per end-client).
+    - Assign a CustomerAdmin to each customer immediately after creation so the customer can be self-administered.
+  </Tab>
+  <Tab title="CustomerAdmin">
+    CustomerAdmin manages users within their customer account. This role is responsible for access control at the operator level.
+
+    **Available menu items:**
+    - System Management → User List
+
+    ### User list
+
+    The user list shows all users belonging to the CustomerAdmin's customer. From this view, a CustomerAdmin can:
+
+    - Invite or create new users
+    - Assign roles (NormalUser, CustomerAdmin)
+    - Reset passwords
+    - Disable or remove users who no longer need access
+
+    **Role assignments:**
+
+    | Role | Capabilities |
+    |---|---|
+    | NormalUser | Read devices, view telemetry and attributes, view alarms. Cannot create or modify configuration. |
+    | CustomerAdmin | Full access within the customer account — manage devices, rule chains, products, assets, and users. |
+
+    <Tip>
+      Follow the principle of least privilege. Assign NormalUser to operators who only need to monitor devices and respond to alarms. Reserve CustomerAdmin for staff who actively manage configuration.
+    </Tip>
+
+    **Access hygiene recommendations:**
+
+    - Review the user list regularly and disable accounts for staff who have left or changed roles.
+    - Do not share login credentials between users. Each person should have their own account so actions are attributable in audit logs.
+    - Avoid leaving long-term CustomerAdmin accounts without multi-factor authentication if your deployment supports it.
+  </Tab>
+</Tabs>
+
+## Access planning checklist
+
+Use this checklist when setting up a new deployment or onboarding a new organizational unit:
+
+<AccordionGroup>
+  <Accordion title="For SystemAdmin — initial platform setup">
+    - Configure the MQTT broker CA certificate in `appsettings.json` before onboarding any devices that use X.509 authentication.
+    - Create at least one tenant before creating any customers or users.
+    - Assign a TenantAdmin to the new tenant immediately so tenant-level administration can be delegated.
+    - Document the tenant boundary decisions (which business entities map to which tenants) before provisioning devices.
+  </Accordion>
+  <Accordion title="For TenantAdmin — customer onboarding">
+    - Plan the customer structure before creating customers. The tenant-customer mapping is not easily changed after devices are provisioned.
+    - Create customers with accurate contact and location information (city, province) — this data is embedded into device certificates when X.509 is used.
+    - Create a CustomerAdmin user for each new customer immediately so the customer team can self-administer.
+  </Accordion>
+  <Accordion title="For CustomerAdmin — user and access management">
+    - Create individual user accounts for each team member. Avoid generic shared accounts.
+    - Assign the minimum role necessary for each user's job function.
+    - Review and prune inactive accounts on a regular schedule (monthly is recommended for most deployments).
+    - If your platform supports it, enable multi-factor authentication for all CustomerAdmin accounts.
+  </Accordion>
+</AccordionGroup>

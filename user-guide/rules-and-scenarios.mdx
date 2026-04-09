@@ -1,0 +1,118 @@
+---
+title: "Rule chains and scenarios"
+description: "Building data processing pipelines with the IoTSharp rule chain designer — from creation and node configuration to simulation, publishing, and device binding."
+---
+
+Rule chains are IoTSharp's data processing and business automation engine. Every message received from a device can be routed through one or more rule chains, where it is filtered, transformed, evaluated against thresholds, and used to trigger downstream actions — all without writing server-side application code.
+
+## Where to find rule chains
+
+| Menu path | Purpose |
+|---|---|
+| Digital Twin → Rule Chain Designer | Create and edit rule chains |
+| Digital Twin → Rule Chain Audit | View execution history and debug failures |
+| Digital Twin → Scenarios | Higher-level business automation entries |
+
+## What rule chains can do
+
+<CardGroup cols={3}>
+  <Card title="Filter and clean data" icon="filter">
+    Drop messages that fall outside expected ranges or fail format validation before they reach storage.
+  </Card>
+  <Card title="Conditional branching" icon="code-branch">
+    Route messages down different processing paths based on attribute values, telemetry thresholds, or metadata.
+  </Card>
+  <Card title="Trigger alarms" icon="bell">
+    Automatically create, update, or clear alarms when device data crosses a defined threshold or condition.
+  </Card>
+  <Card title="Write attributes" icon="pen">
+    Set server-side attributes on a device — for example, marking a device as requiring maintenance when a sensor value exceeds a limit.
+  </Card>
+  <Card title="Forward telemetry" icon="arrow-right-arrow-left">
+    Push data to external systems such as databases, message queues, or cloud services via HTTP, MQTT, or custom integrations.
+  </Card>
+  <Card title="Call external APIs" icon="globe">
+    Make outbound HTTP requests to third-party services — notifications, ticketing systems, ERP integrations, and more.
+  </Card>
+</CardGroup>
+
+## Designing a rule chain
+
+<Steps>
+  <Step title="Create a new rule chain">
+    Go to **Digital Twin → Rule Chain Designer** and click **Add Rule Chain**. Give it a descriptive name and an optional description. The rule chain is saved with a status of **Active** and is ready to be opened in the designer.
+  </Step>
+  <Step title="Open the visual designer">
+    Click the rule chain name or the **Design** button to open the canvas. The canvas uses a BPMN-style flow diagram where nodes represent processing steps and arrows (sequence flows) define the execution path.
+  </Step>
+  <Step title="Add and configure nodes">
+    Drag nodes onto the canvas from the node palette. IoTSharp supports several node types:
+
+    - **Start / End events** — mark the entry and exit points of the flow.
+    - **Tasks** — the primary processing units. Each task is backed by a script or a pre-built executor class.
+    - **Gateways** — exclusive, parallel, inclusive, event-based, and complex gateways for branching logic.
+    - **Sequence flows** — connections between nodes, optionally carrying a condition expression that must evaluate to true for the flow to proceed.
+
+    Click a node to open its configuration panel, where you can set the processing script, executor class, parameters, and condition expressions on outgoing flows.
+  </Step>
+  <Step title="Simulate the rule chain">
+    Before deploying to a live device, use **Digital Twin → Rule Chain Designer → Simulator** (or the simulator button inside the designer). Provide a sample JSON payload and run it through the chain. The simulator shows the path taken, the output of each node, and any errors encountered.
+  </Step>
+  <Step title="Save and publish">
+    Save the diagram from within the designer. Saving overwrites the previous version of the chain's node definitions. The updated chain takes effect immediately for all bound devices on the next incoming message.
+  </Step>
+  <Step title="Bind to devices">
+    Navigate to the target device's detail page (**Digital Twin → Device Management → [device] → Rule Chains**) and add the rule chain. Alternatively, bind from the rule chain's own **Bound Devices** view. A device can have multiple rule chains; all execute for each incoming message.
+  </Step>
+</Steps>
+
+## Rule chain list
+
+The rule chain list displays all chains belonging to your tenant. Columns include the name, creator, creation time, and status.
+
+You can:
+- **Search** by rule chain name or creator.
+- **Filter** by creation date range.
+- **Fork** an existing chain to create a versioned copy with a new name. Forked chains track their parent via `ParentRuleId` and increment the `SubVersion` counter.
+- **Delete** a chain. Deletion removes all associated nodes, sequence flows, device bindings, and execution events.
+
+<Warning>
+  Deleting a rule chain unbinds it from all devices immediately. Any devices that depended on it for alarm triggering or attribute writes will stop receiving those actions.
+</Warning>
+
+## Node types in depth
+
+<AccordionGroup>
+  <Accordion title="Script nodes">
+    Script nodes execute inline code (JavaScript or another configured scripting language) against the incoming message payload. Use them for custom transformations, threshold evaluations, or data enrichment that does not fit a standard executor.
+  </Accordion>
+  <Accordion title="Executor nodes">
+    Executor nodes call a named server-side class and method. These are pre-built integration points — for example, writing a telemetry value to an external time-series database or sending an HTTP webhook. Parameters are configured per-node without writing code.
+  </Accordion>
+  <Accordion title="Gateway nodes">
+    Exclusive gateways route the message to exactly one outgoing path based on which condition expression evaluates to true first. Parallel gateways fan out to all outgoing paths simultaneously. Use inclusive gateways when multiple paths can be active at once.
+  </Accordion>
+  <Accordion title="Condition expressions on sequence flows">
+    Each arrow between nodes can carry a condition expression. The expression has access to the current message payload, device attributes, and metadata. If the expression evaluates to false, that path is skipped.
+  </Accordion>
+</AccordionGroup>
+
+## Rule chain audit log
+
+The audit log at **Digital Twin → Rule Chain Audit** records every execution event for every chain. Each entry shows:
+
+- The rule chain that was triggered
+- The device that sent the message
+- The timestamp of execution
+- The path taken through the nodes
+- Any errors or exceptions encountered
+
+<Tip>
+  When a device is sending data but expected alarms or attribute writes are not appearing, the audit log is the fastest way to find out whether the chain executed, and where it failed.
+</Tip>
+
+## Scenarios
+
+The **Scenarios** section under Digital Twin provides a higher-level abstraction for complex automation. A scenario can coordinate multiple rule chains, assets, and product models into a cohesive business workflow — for example, a maintenance escalation flow that involves device alarms, asset hierarchy lookups, and external notification calls.
+
+Scenarios are intended for use cases that span multiple devices or organizational layers, where a single rule chain bound to one device is not sufficient.

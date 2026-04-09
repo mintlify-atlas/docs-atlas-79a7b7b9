@@ -1,0 +1,123 @@
+---
+title: "First login"
+description: "Log in to the dashboard and orient yourself in the IoTSharp UI."
+---
+
+After the [installer](/getting-started/installer) finishes, IoTSharp is ready to accept logins. This page covers the login flow, how authentication works, and what to check after you first sign in.
+
+## The login page
+
+Navigate to `/login` on your instance — for example `http://localhost:2927/login`. The login page presents:
+
+- **Email** and **password** fields
+- A **drag-to-verify** CAPTCHA slider to prevent automated submissions
+
+Enter the email address and password you set during the installer step, complete the slider challenge, and click **Login**.
+
+## How authentication works
+
+IoTSharp uses JSON Web Tokens (JWT) for session management. On a successful login the server issues a signed token. The frontend stores this token and includes it in the `Authorization: Bearer <token>` header on every subsequent API call.
+
+Token settings are configured in `appsettings.json`:
+
+```json appsettings.json (relevant fields)
+{
+  "JwtKey": "iotsharpiotsharpiotsharpiotsharpiotsharp",
+  "JwtExpireHours": 3,
+  "JwtIssuer": "IoTSharp.Net",
+  "JwtAudience": "IoTSharp.Net"
+}
+```
+
+<Warning>
+  The default `JwtKey` in the repository is a placeholder. Set it to a long random string in your environment-specific `appsettings` file before exposing IoTSharp to any network.
+</Warning>
+
+## Login flow
+
+<Steps>
+  <Step title="Navigate to /login">
+    Open your instance URL in a browser. If the installer was completed successfully, the application serves the login page. If you are still being redirected to `/installer`, the initialization did not complete — go back and follow the [installer guide](/getting-started/installer).
+
+    ```
+    http://localhost:2927/login
+    ```
+  </Step>
+
+  <Step title="Enter your credentials">
+    Use the email address and password you created during installer setup. The admin account created by the installer has the `SystemAdmin` role.
+  </Step>
+
+  <Step title="Complete the CAPTCHA">
+    Drag the slider to the right to complete the verification challenge. The login button becomes active once the challenge passes.
+  </Step>
+
+  <Step title="Submit and land on the dashboard">
+    After a successful login the server issues a JWT and the frontend redirects you to `/dashboard`. The application also calls `GET /api/Menu/GetProfile` to load the menu items your role is permitted to see.
+  </Step>
+</Steps>
+
+## Role-based menus
+
+IoTSharp uses two primary roles. The menu you see after login depends on which role your account has.
+
+<Tabs>
+  <Tab title="SystemAdmin">
+    The `SystemAdmin` role has access to the full platform. In addition to the standard device and telemetry views, the sidebar includes system-management sections:
+
+    - **Tenant management** — create and manage tenants
+    - **Customer management** — manage customers within a tenant
+    - **User management** — create users and assign roles
+    - **Certificate management** — manage MQTT TLS certificates
+    - All standard sections: dashboard, digital twin, products, assets, devices, rule chains, alarms
+
+    The admin account you created during the installer has this role by default.
+  </Tab>
+
+  <Tab title="NormalUser">
+    The `NormalUser` role sees the operational parts of the platform:
+
+    - Dashboard and widgets
+    - Digital twin explorer
+    - Product management
+    - Asset management
+    - Device and gateway management
+    - Rule chains and scenarios
+    - Alarms
+
+    System-management pages (tenants, users, certificates) are not visible or accessible.
+  </Tab>
+</Tabs>
+
+## First things to verify
+
+After your first login, confirm the platform is working end-to-end before connecting devices.
+
+<Steps>
+  <Step title="Check the dashboard">
+    The default landing page is `/dashboard`. Verify it loads without errors. An empty dashboard is expected at this stage — you have not created any widgets yet.
+  </Step>
+
+  <Step title="Open device management">
+    Navigate to **Devices** in the sidebar and confirm the list view loads. It should be empty on a fresh install.
+  </Step>
+
+  <Step title="Open rule chains">
+    Navigate to **Rule chains** and confirm the list loads. Rule chains let you process incoming telemetry — even an empty list confirms the backend is responding correctly.
+  </Step>
+
+  <Step title="Check your profile">
+    Open the user profile or account menu and confirm your email address and role are displayed correctly. If the role shows `NormalUser` instead of `SystemAdmin`, the installer may not have completed correctly — check the backend logs and the database.
+  </Step>
+</Steps>
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Connect a device" icon="microchip" href="/user-guide/devices-and-gateways">
+    Create your first device and send telemetry over HTTP or MQTT.
+  </Card>
+  <Card title="Build a rule chain" icon="diagram-project" href="/user-guide/rules-and-scenarios">
+    Design a data-processing pipeline to filter, transform, and route telemetry.
+  </Card>
+</CardGroup>

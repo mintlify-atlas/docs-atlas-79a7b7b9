@@ -1,0 +1,235 @@
+---
+title: "Release and distribution"
+description: "How IoTSharp is versioned, packaged, and delivered across platforms."
+---
+
+IoTSharp releases are driven by Git tags. Pushing a tag to the repository triggers three independent CI workflows in parallel: NuGet package publication, binary archive publication to GitHub Releases, and Docker image publication to both Docker Hub and the GitHub Container Registry. All three workflows produce artifacts stamped with the same version number derived from the tag.
+
+## Versioning
+
+IoTSharp follows semantic versioning. The current release line is `3.5.x`. Earlier releases exist in Git history and on GitHub Releases, but have not been fully normalised into the changelog.
+
+To trigger a release, push a tag in the format `v{major}.{minor}.{patch}` (for example `v3.5.1`). Tags without a pre-release suffix cause CI to also publish a `latest` tag for Docker images.
+
+```bash
+git tag v3.5.1
+git push origin v3.5.1
+```
+
+---
+
+## What a tag release produces
+
+<Tabs>
+  <Tab title="NuGet packages">
+    The `Publish NuGet Packages` workflow packs `IoTSharp.csproj` and pushes the resulting `.nupkg` to two feeds:
+
+    - **NuGet.org** — the public registry, requires `NUGET_API_KEY` in repository secrets.
+    - **GitHub Packages** — the organisation-scoped feed at `https://nuget.pkg.github.com/{owner}/index.json`, authenticated with the built-in `GITHUB_TOKEN`.
+
+    Both `.nupkg` and `.snupkg` (symbol) files are uploaded as workflow artifacts before publication so they can be downloaded independently if needed.
+
+    <Note>
+      Symbol packages (`.snupkg`) are uploaded as artifacts but are not pushed to the public feed. They are available for download from the workflow run for debugging purposes.
+    </Note>
+  </Tab>
+
+  <Tab title="Binary archives">
+    The `Release Binaries` workflow publishes self-contained archives for the following runtime identifiers (RIDs):
+
+    | Platform | RID | Format |
+    |----------|-----|--------|
+    | Windows x64 | `win-x64` | `.zip` |
+    | Linux x64 | `linux-x64` | `.tar.gz` |
+    | Linux ARM | `linux-arm` | `.tar.gz` |
+    | Linux ARM64 | `linux-arm64` | `.tar.gz` |
+    | Linux LoongArch64 | `linux-loongarch64` | `.tar.gz` |
+    | macOS x64 | `osx-x64` | `.tar.gz` |
+
+    Archives are named `IoTSharp-{version}-{rid}.zip` or `IoTSharp-{version}-{rid}.tar.gz` and are attached to the GitHub Release created for the tag. Release notes are auto-generated from commit messages between tags.
+
+    Each archive is a fully self-contained deployment: it includes the .NET runtime and the built frontend assets, so no separate .NET SDK installation is required on the target machine.
+  </Tab>
+
+  <Tab title="Docker images">
+    The `Publish Docker Images` workflow builds a multi-arch image (`linux/amd64` and `linux/arm64`) and pushes it to two registries simultaneously:
+
+    | Registry | Image name |
+    |----------|-----------|
+    | Docker Hub | `maikebing/iotsharp` |
+    | GitHub Container Registry | `ghcr.io/{owner}/iotsharp` |
+
+    Both registries receive identical tags: the exact version (e.g., `3.5.1`), the `major.minor` tag (e.g., `3.5`), and `latest` for stable releases (tags without a pre-release suffix).
+
+    ```bash
+    # Pull from Docker Hub
+    docker pull maikebing/iotsharp:latest
+
+    # Pull from GHCR
+    docker pull ghcr.io/iotsharp/iotsharp:latest
+
+    # Pull a specific version
+    docker pull maikebing/iotsharp:3.5.1
+    ```
+
+    <Warning>
+      The Docker workflow requires `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` to be configured as repository secrets. If either is absent, the workflow fails at validation before building.
+    </Warning>
+  </Tab>
+</Tabs>
+
+---
+
+## Windows distribution
+
+<Steps>
+  <Step title="MSI installer">
+    The Windows release includes an MSI installer that handles the full installation sequence:
+
+    - Copies application binaries to the target directory.
+    - Registers IoTSharp as a Windows service.
+    - Writes the initial environment configuration so `ASPNETCORE_ENVIRONMENT` is set correctly for the service account.
+
+    The MSI is built from the `win-x64` publish output. The full pipeline from `dotnet publish` to packaged MSI is an active work item; check GitHub Releases for the current availability of the `.msi` asset alongside the `.zip` archive.
+  </Step>
+
+  <Step title="IoTSharp.Agent tray application">
+    `IoTSharp.Agent` is a companion tray application that provides a desktop-friendly interface for managing a locally installed IoTSharp instance. It is intended to be bundled into the Windows installer in a future release.
+
+    Until it is included in the installer, you can build and run it separately from the repository root:
+
+    ```powershell
+    dotnet run --project IoTSharp.Agent/IoTSharp.Agent.csproj
+    ```
+  </Step>
+
+  <Step title="Post-installation first run">
+    After installing, the service starts automatically. Open a browser and navigate to `http://localhost:2927`. If the instance has not been initialised, the platform redirects you to `/installer` to complete the first-run setup.
+
+    See the [Installer guide](/getting-started/installer) for the full initialisation walkthrough.
+  </Step>
+</Steps>
+
+---
+
+## Linux distribution
+
+Linux delivery follows a two-phase plan:
+
+<AccordionGroup>
+  <Accordion title="Phase 1 — Archive and Docker (current)">
+    The primary Linux delivery methods today are:
+
+    - **Self-contained `.tar.gz` archives** attached to each GitHub Release for `linux-x64`, `linux-arm`, `linux-arm64`, and `linux-loongarch64`.
+    - **Docker images** on Docker Hub and GHCR, suitable for both single-host and composed deployments.
+
+    To run from the archive:
+
+    ```bash
+    tar -xzf IoTSharp-3.5.1-linux-x64.tar.gz -C /opt/iotsharp
+    chmod +x /opt/iotsharp/IoTSharp
+    ASPNETCORE_ENVIRONMENT=Sqlite /opt/iotsharp/IoTSharp
+    ```
+
+    To register as a systemd service, create a unit file:
+
+    ```ini
+    # /etc/systemd/system/iotsharp.service
+    [Unit]
+    Description=IoTSharp IoT Platform
+    After=network.target
+
+    [Service]
+    Type=simple
+    WorkingDirectory=/opt/iotsharp
+    ExecStart=/opt/iotsharp/IoTSharp
+    Environment=ASPNETCORE_ENVIRONMENT=PostgreSql
+    Restart=on-failure
+    RestartSec=5
+
+    [Install]
+    WantedBy=multi-user.target
+    ```
+
+    ```bash
+    systemctl daemon-reload
+    systemctl enable iotsharp
+    systemctl start iotsharp
+    ```
+  </Accordion>
+
+  <Accordion title="Phase 2 — Native packages (.deb and .rpm, planned)">
+    Native Linux packages are on the roadmap:
+
+    1. `.deb` package for Debian and Ubuntu — planned as the next step after archive delivery is stable.
+    2. `.rpm` package for Red Hat, CentOS, and Fedora — planned to follow the `.deb` work.
+
+    Native packages will handle service registration, directory layout, and upgrade paths in a way that integrates with the system package manager. Watch the GitHub Releases page for availability.
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Documentation releases
+
+The documentation site is built with Docusaurus and deployed to GitHub Pages. Documentation releases are intended to be synchronised with code releases so that the live docs always match the current stable version.
+
+The `docs-deploy` CI workflow handles publication. It is triggered independently of the binary release workflows and can be run on any branch for preview deployments.
+
+<Tip>
+  If you notice that the live documentation is out of date with a recent release, check whether the `docs-deploy` workflow ran successfully for the corresponding tag. It can be re-triggered manually from the GitHub Actions tab without producing a new code release.
+</Tip>
+
+---
+
+## Changelog summary
+
+The following is a summary of recent release activity. For the full history, see [CHANGELOG.md](https://github.com/IoTSharp/IoTSharp/blob/master/CHANGELOG.md) in the repository.
+
+<AccordionGroup>
+  <Accordion title="3.5.0 — 2026-03-20">
+    **Added**
+    - SQLite-first installer and AI-assisted onboarding documentation.
+    - Docker Desktop extension for local trial deployments.
+    - Release packaging workflows for binaries, NuGet packages, and Docker images triggered by Git tags.
+    - Windows installer and `IoTSharp.Agent` desktop tray project foundations.
+
+    **Changed**
+    - Frontend application identity, layout, and documentation branding updated to IoTSharp.
+    - Installer experience and naming updated to match first-run initialisation flow.
+    - Repository documentation reorganised around product navigation, deployment, and operations.
+
+    **Fixed**
+    - Login slide captcha enforced as a real server-side flow.
+    - CI workflow versions and action references refreshed across the repository.
+  </Accordion>
+
+  <Accordion title="Unreleased (in progress)">
+    **Added**
+    - Docker Desktop extension skeleton and local SQLite demo flow.
+    - OpenClaw-oriented SQLite setup runbook and reusable prompt text.
+    - Custom documentation theme wrappers for landing page and blog layouts.
+    - Windows installer database-aware setup flow and service registration.
+
+    **Changed**
+    - Reworked documentation site information architecture and homepage.
+    - Standardised release workflows around tag-based artifacts and Docker image publication.
+    - Frontend local development default port changed to `27915`.
+
+    **Fixed**
+    - Stabilised CodeQL configuration for mixed .NET and frontend repository layout.
+    - Adjusted EF data provider configuration to avoid crash on pending model changes in SQLite bootstrap scenarios.
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Roadmap highlights
+
+IoTSharp's active development focuses on:
+
+- **Widget designer** — visual builder for dashboard widgets.
+- **Collect and visualise data** — richer charting and data exploration capabilities.
+- **Process and react** — expanded rule engine nodes and scenario automation.
+
+Completed milestones include multi-tenant device and asset management (Q1 2019), telemetry collection and visualisation (2019–2020), the rule engine (2021), scheduler (Q1 2022), reporting (Q1–Q2 2022), and the widget designer (Q3–Q4 2022). See the [roadmap](https://github.com/IoTSharp/IoTSharp/blob/master/roadmap.md) for the full timeline.

@@ -1,0 +1,86 @@
+---
+title: "Dashboard"
+description: "Navigating the IoTSharp dashboard to monitor platform health, device activity, and operational trends."
+---
+
+The dashboard is the first screen you see after logging in to IoTSharp. It provides a live, at-a-glance summary of your entire deployment — device connectivity, alarm counts, message throughput, and platform health — without needing to drill into individual sections.
+
+## What the dashboard shows
+
+<CardGroup cols={2}>
+  <Card title="Device status" icon="wifi">
+    Counts of online and offline devices, with a breakdown so you can immediately spot connectivity drops.
+  </Card>
+  <Card title="Alarm overview" icon="bell">
+    Total active alarms across all devices and assets, grouped by severity so the most urgent issues surface first.
+  </Card>
+  <Card title="Message trends" icon="chart-line">
+    A time-series chart of incoming telemetry volume, making it easy to see whether data flow is normal or degraded.
+  </Card>
+  <Card title="Health check" icon="heart-pulse">
+    Platform-level health indicators — database connectivity, message broker status, and background services.
+  </Card>
+  <Card title="Resource distribution" icon="chart-pie">
+    A breakdown of devices, rule chains, and assets across the tenants and customers you can access.
+  </Card>
+  <Card title="Platform version" icon="tag">
+    The running IoTSharp version and build information, useful when reporting issues or planning upgrades.
+  </Card>
+</CardGroup>
+
+## Navigation structure
+
+The top-level menu reflects the major functional areas of IoTSharp. Your role determines which sections are visible.
+
+<AccordionGroup>
+  <Accordion title="Digital Twin">
+    The core operational area. Contains device management, gateway management, rule chain designer, rule chain audit log, alarms, and scenarios. Available to all authenticated users with at least NormalUser role.
+  </Accordion>
+  <Accordion title="Product Management">
+    Define and manage product models — the templates that standardize device types at scale. Includes the product list, attribute definitions, data dictionaries, and bulk device creation. Available to CustomerAdmin and above.
+  </Accordion>
+  <Accordion title="Asset Management">
+    Organize devices into physical or logical hierarchies such as sites, production lines, or buildings. Contains the asset list, asset detail, and asset designer. Available to CustomerAdmin and above.
+  </Accordion>
+  <Accordion title="System Management">
+    Administrative functions scoped by role. SystemAdmin sees tenant and certificate management. TenantAdmin sees the customer list. CustomerAdmin sees the user list.
+  </Accordion>
+</AccordionGroup>
+
+## Role-based visibility
+
+Different roles see different sections of the dashboard and main navigation. The table below summarizes access at a high level.
+
+| Role | Dashboard | Digital Twin | Product / Asset Mgmt | System Mgmt |
+|---|---|---|---|---|
+| NormalUser | Read-only view | Read-only | Read-only | — |
+| CustomerAdmin | Full view | Full access | Full access | User list |
+| TenantAdmin | Full view | Full access | Full access | Customer list |
+| SystemAdmin | Full view | Full access | Full access | Tenant list, certificates |
+
+<Note>
+  If a menu section is missing from your navigation, your account may not have the required role. Contact your administrator to request elevated access.
+</Note>
+
+## Recommended daily workflow
+
+Use the dashboard as your starting point each session:
+
+<Steps>
+  <Step title="Check the online device ratio">
+    A sudden drop in online devices is the fastest signal that a connectivity or network issue has occurred. Compare against the previous day's baseline.
+  </Step>
+  <Step title="Review the alarm count">
+    If active alarms have increased since your last session, navigate to **Digital Twin → Device Alarms** to identify the originating devices and triage by severity.
+  </Step>
+  <Step title="Inspect message trends">
+    A flat or zero-traffic trend when devices should be reporting indicates a data ingestion problem. Check the device's connection status and, if needed, review the rule chain audit log for processing errors.
+  </Step>
+  <Step title="Verify platform health">
+    Confirm that all health check indicators are green before starting configuration or maintenance work. Red indicators may mean backend services are unavailable, which can cause writes to fail silently.
+  </Step>
+</Steps>
+
+<Tip>
+  Bookmark the dashboard URL so it loads as your browser's default IoTSharp page. This ensures you always start with a current health snapshot rather than landing on a detail view from a previous session.
+</Tip>

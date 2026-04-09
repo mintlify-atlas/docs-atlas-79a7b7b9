@@ -1,0 +1,284 @@
+---
+title: "Device protocols"
+description: "Connecting devices to IoTSharp over HTTP, MQTT, and CoAP"
+---
+
+IoTSharp supports three native device protocols — HTTP, MQTT, and CoAP — plus gateway protocol extensions for industrial fieldbus networks. Choose the protocol that best fits your device's connectivity model and power constraints.
+
+## Protocol comparison
+
+| Protocol | Connection model | Best for | TLS/mTLS |
+|----------|-----------------|----------|----------|
+| HTTP | Stateless, per-request | Simple devices, periodic reporting, third-party system integration | Yes |
+| MQTT | Persistent TCP connection | Always-on devices, low-latency telemetry, bidirectional control | Yes + X.509 client auth |
+| CoAP | UDP, lightweight | Constrained devices on lossy networks | Configurable |
+| Gateway | Proxy via MQTT/HTTP | Modbus, OPC UA, and other fieldbus devices | Inherited from gateway |
+
+<Tabs>
+  <Tab title="HTTP">
+
+## HTTP
+
+HTTP is the simplest integration path. Devices authenticate with an access token embedded in the URL and POST JSON key-value data. No persistent connection is maintained — each request is independent.
+
+### Telemetry upload
+
+Send a flat JSON object where each key is a metric name and each value is the measurement.
+
+```bash curl
+curl -X POST "https://<host>/api/Devices/<access_token>/Telemetry" \
+  -H "Content-Type: application/json" \
+  -d '{"temperature": 23.5, "humidity": 61.2}'
+```
+
+The server routes this directly from `DevicesController.Telemetry` (source: `IoTSharp/Controllers/DevicesController.cs:999`):
+
+```csharp csharp
+[AllowAnonymous]
+[HttpPost("{access_token}/Telemetry")]
+public ActionResult<ApiResult<Dic>> Telemetry(
+    string access_token,
+    Dictionary<string, object> telemetrys)
+```
+
+A `200 OK` response with `"Code": 10000` indicates success.
+
+### Attribute upload and read
+
+Push client-side attributes:
+
+```bash curl
+curl -X POST "https://<host>/api/Devices/<access_token>/Attributes" \
+  -H "Content-Type: application/json" \
+  -d '{"firmware_version": "2.1.0", "hw_revision": "B"}'
+```
+
+Read server-side attributes by key:
+
+```bash curl
+curl "https://<host>/api/Devices/<access_token>/Attributes/ServerSide?keys=config_interval,ota_url"
+```
+
+### RPC (remote procedure call)
+
+The platform can invoke methods on a device over HTTP. The server sends an MQTT command to the device and waits for a reply; the HTTP caller blocks until the device responds or the request times out.
+
+```bash curl
+curl -X POST "https://<host>/api/Devices/<access_token>/Rpc/reboot?timeout=30" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+<Note>
+The `timeout` query parameter specifies how many seconds to wait for the device to reply before the request returns a timeout error.
+</Note>
+
+  </Tab>
+  <Tab title="MQTT">
+
+## MQTT
+
+MQTT is the recommended protocol for devices that maintain a persistent connection. IoTSharp embeds an MQTTnet broker; devices connect directly to the platform's MQTT port.
+
+### Authentication
+
+The broker validates every incoming connection against the device registry. Three credential modes are supported (source: `IoTSharp/Services/MQTTService.cs:177`):
+
+| Mode | Username | Password |
+|------|----------|----------|
+| Access token | The device's access token | _(empty or any value)_ |
+| Device password | `IdentityId` | `IdentityValue` |
+| X.509 certificate | _(any)_ | _(any)_ — TLS client cert thumbprint is matched |
+
+When an `AuthorizedKey` or `ProduceToken` is used as the password with a new device name, IoTSharp automatically provisions the device on first connect.
+
+### Topic patterns
+
+All device topics follow the pattern `devices/<device-id-or-me>/<action>`.
+
+| Topic | Direction | Purpose |
+|-------|-----------|---------|
+| `devices/me/telemetry` | Publish | Upload telemetry data |
+| `devices/me/attributes` | Publish | Upload client-side attributes |
+| `devices/me/attributes/request/<id>` | Publish | Request server-side attributes |
+| `devices/me/attributes/response/<id>` | Subscribe | Receive requested attributes |
+| `devices/me/attributes/update/` | Subscribe | Receive server-initiated attribute pushes |
+| `devices/<device-id>/rpc/request/<method>/<request-id>` | Subscribe | Receive RPC invocations |
+| `devices/<device-id>/rpc/response/<method>/<request-id>` | Publish | Send RPC response |
+
+Use `me` as the device identifier when the device connects using its own access token. Use the device UUID or device name when connecting via a gateway or produce token.
+
+### Telemetry publish
+
+Publish a JSON object to the telemetry topic. All numeric, string, and boolean types are accepted as values.
+
+```json mqtt-payload
+{
+  "temperature": 23.5,
+  "humidity": 61.2,
+  "active": true
+}
+```
+
+```bash mosquitto-pub
+mosquitto_pub \
+  -h <host> -p 1883 \
+  -u <access_token> \
+  -t "devices/me/telemetry" \
+  -m '{"temperature":23.5,"humidity":61.2}'
+```
+
+### Attribute sync
+
+Upload client-reported attributes (e.g. firmware version, hardware revision):
+
+```bash mosquitto-pub
+mosquitto_pub \
+  -h <host> -p 1883 \
+  -u <access_token> \
+  -t "devices/me/attributes" \
+  -m '{"firmware_version":"2.1.0","hw_revision":"B"}'
+```
+
+Request server-side attributes by publishing to the request topic and subscribing to the response:
+
+```bash mosquitto-sub-then-pub
+# Subscribe first
+mosquitto_sub -h <host> -p 1883 -u <access_token> \
+  -t "devices/me/attributes/response/<request-id>" &
+
+# Then request
+mosquitto_pub -h <host> -p 1883 -u <access_token> \
+  -t "devices/me/attributes/request/<request-id>" \
+  -m '["config_interval","ota_url"]'
+```
+
+### TLS and X.509 mutual authentication
+
+When TLS is enabled on the broker, you can authenticate devices using client certificates signed by the platform's CA. This avoids embedding plaintext credentials on the device.
+
+<Steps>
+  <Step title="Create the X.509 identity">
+    Call the REST API to generate a signed client certificate for the device:
+
+    ```bash curl
+    curl -X GET "https://<host>/api/Devices/<device-id>/CreateX509Identity" \
+      -H "Authorization: Bearer <jwt-token>"
+    ```
+
+    The platform creates a certificate with the device UUID as the Subject Alternative Name (UPN) and the MQTT broker's hostname as the DNS SAN.
+  </Step>
+  <Step title="Download the certificate bundle">
+    Download the ZIP archive containing `ca.crt`, `client.crt`, and `client.key`:
+
+    ```bash curl
+    curl -o "client_certs.zip" \
+      "https://<host>/api/Devices/<device-id>/DownloadCertificates"
+    ```
+  </Step>
+  <Step title="Connect with TLS">
+    Connect to the TLS port (default 8883) using the client certificate:
+
+    ```bash mosquitto-pub
+    mosquitto_pub \
+      -h <host> -p 8883 \
+      --cafile ca.crt \
+      --cert client.crt \
+      --key client.key \
+      -t "devices/me/telemetry" \
+      -m '{"temperature":23.5}'
+    ```
+  </Step>
+</Steps>
+
+<Note>
+The certificate thumbprint is stored as the device's `IdentityId`. When the broker receives a TLS connection, it matches `e.ClientCertificate.Thumbprint` against the registry (source: `IoTSharp/Services/MQTTService.cs:174`).
+</Note>
+
+  </Tab>
+  <Tab title="CoAP">
+
+## CoAP
+
+IoTSharp includes a CoAP server implemented via `CoAPService`. CoAP is a UDP-based protocol suited for constrained devices where TCP overhead is prohibitive.
+
+### Resources
+
+The server exposes named resources corresponding to the `CoApRes` enum values: `Telemetry`, `Attributes`, and `Alarm`.
+
+```
+coap://<host>/Telemetry?<access_token>
+coap://<host>/Attributes?<access_token>
+coap://<host>/Alarm?<access_token>
+```
+
+### Sending telemetry
+
+POST a JSON payload to the `Telemetry` resource. The access token is passed as a URI query parameter (source: `IoTSharp/Services/CoApResources/CoAPResource.cs:67`):
+
+```bash coap-client
+coap-client -m post \
+  -t "application/json" \
+  -e '{"temperature":23.5,"humidity":61}' \
+  "coap://<host>/Telemetry?<access_token>"
+```
+
+### Supported content types
+
+| Content-Type | Notes |
+|--------------|-------|
+| `application/json` | Key-value pairs parsed directly from JSON |
+| `text/plain` | Treated as JSON |
+| `text/xml` | Requires a second URI query param as the key name |
+| `application/octet-stream` | Raw bytes stored under the key name in the second query param |
+
+<Warning>
+The CoAP server start and stop calls are currently commented out in the source (`CoAPService.cs:42`). Verify that CoAP is enabled in your deployment configuration before relying on it in production.
+</Warning>
+
+  </Tab>
+</Tabs>
+
+## Gateway protocol extensions
+
+IoTSharp supports gateway devices that act as proxies for non-native protocols such as Modbus and OPC UA. The gateway connects to IoTSharp over MQTT or HTTP and maps downstream fieldbus data into the platform's data model.
+
+### How gateways work
+
+A gateway device is registered with `DeviceType = Gateway`. Sub-devices owned by the gateway are registered under it and identified by device name rather than UUID for MQTT routing (source: `IoTSharp/Controllers/DevicesController.cs:964`):
+
+```csharp csharp
+// For a gateway sub-device, send RPC by device name
+if (dev.DeviceType == DeviceType.Device && !string.IsNullOrEmpty(dev.Owner?.Name))
+{
+    response = await rpcClient.ExecuteAsync(_timeout, dev.Name, method, payload, qos);
+}
+else
+{
+    response = await rpcClient.ExecuteAsync(_timeout, dev.Id.ToString(), method, payload, qos);
+}
+```
+
+### Gateway designer
+
+The IoTSharp UI includes a gateway designer panel for configuring Modbus and OPC UA mappings. Each field device is mapped to a platform device object, and the gateway periodically polls the field device and publishes the values as telemetry or attributes.
+
+<CardGroup cols={2}>
+  <Card title="Modbus gateway" icon="plug">
+    Map Modbus registers to telemetry keys. Supports RTU and TCP modes via the gateway designer.
+  </Card>
+  <Card title="OPC UA gateway" icon="network">
+    Browse OPC UA node trees and subscribe to value changes, which are forwarded to IoTSharp as telemetry.
+  </Card>
+</CardGroup>
+
+## Choosing a protocol
+
+| Scenario | Recommended protocol |
+|----------|---------------------|
+| Battery-powered sensor with periodic wake-ups | HTTP |
+| Always-on industrial controller | MQTT |
+| Constrained microcontroller on a lossy network | CoAP |
+| Modbus RTU device without IP connectivity | MQTT via gateway |
+| OPC UA server in a plant network | MQTT via gateway |
+| Third-party cloud or ERP integration | HTTP REST |

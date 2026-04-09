@@ -1,0 +1,117 @@
+---
+title: "Installer setup"
+description: "Complete first-run initialization by configuring the database, creating the first tenant, and setting up the admin account."
+---
+
+When IoTSharp starts for the first time it checks whether any tenant relationships exist in the database. If none are found, the frontend redirects every request to `/installer`. This page walks you through that one-time setup flow.
+
+<Note>
+  The installer runs only once. After you submit the form successfully, the application records the initialization state in the database. Subsequent visits to `/installer` return an "already installed" response and the page is no longer accessible.
+</Note>
+
+## How the installer config file works
+
+Before starting the application, IoTSharp loads configuration in the standard ASP.NET Core order. The active environment is set by the `ASPNETCORE_ENVIRONMENT` variable. For each environment, you can place a file named `appsettings.<Environment>.json` next to the binary to override the base `appsettings.json`.
+
+The Windows MSI installer goes one step further and writes a file named `appsettings.<Template>.Installer.json` (for example `appsettings.PostgreSql.Installer.json`) that contains only the `DataBase` key and the `ConnectionStrings` block. This keeps the machine-specific connection string separate from the rest of your settings.
+
+```json appsettings.Sqlite.json (quick-start example)
+{
+  "DataBase": "Sqlite",
+  "ConnectionStrings": {
+    "IoTSharp": "Data Source=.data/IoTSharp.db",
+    "TelemetryStorage": "Data Source=.data/TelemetryStorage.db"
+  },
+  "EventBusStore": "InMemory",
+  "EventBusMQ": "InMemory",
+  "TelemetryStorage": "Sharding",
+  "RootKey": "kissme",
+  "EventBus": "Shashlik"
+}
+```
+
+<Tip>
+  Use **SQLite** for a quick local trial — no external database required. For production, use **PostgreSQL** (ideally with TimescaleDB) so that time-series telemetry queries perform well at scale.
+</Tip>
+
+## Before you begin
+
+Check the following before navigating to `/installer`:
+
+- The database server is reachable from the IoTSharp host and the credentials are correct.
+- The `ASPNETCORE_ENVIRONMENT` variable matches the `appsettings.<Environment>.json` file you placed next to the binary (for example, `PostgreSql` or `Sqlite`).
+- If you are using SQLite, the directory that will hold the `.db` file exists and is writable by the process user.
+- If you plan to enable MQTT TLS, the certificate directory and its files are accessible.
+
+## Initialization flow
+
+<Steps>
+  <Step title="Start IoTSharp and open your browser">
+    Start the application using your chosen deployment method, then navigate to your instance's root URL — for example `http://localhost:2927`.
+
+    If the instance has not been initialized, the frontend automatically redirects you to `/installer`. You can also navigate there directly:
+
+    ```
+    http://localhost:2927/installer
+    ```
+  </Step>
+
+  <Step title="Review the database connection">
+    The installer page shows the environment and database type that IoTSharp detected from the loaded configuration. Verify that the displayed database matches your intent.
+
+    If the wrong database is shown, stop the application, correct the `appsettings` file or the `ASPNETCORE_ENVIRONMENT` variable, and restart before continuing.
+  </Step>
+
+  <Step title="Fill in tenant and admin details">
+    The installer form collects the information needed to seed the database. All fields map directly to the `InstallDto` the server validates on submission:
+
+    | Field | Required | Description |
+    | --- | --- | --- |
+    | **Email** | Yes | System admin login email (used as username) |
+    | **Password** | Yes | Minimum 6 characters |
+    | **Tenant name** | No | Display name for the first tenant |
+    | **Tenant email** | No | Contact email for the tenant record |
+    | **Customer name** | Yes | Name of the first customer under the tenant |
+    | **Customer email** | No | Contact email for the customer record |
+    | **Phone number** | No | Contact phone for the admin account |
+
+    The admin account is created with the `SystemAdmin` role, which grants access to the full system-management menu.
+  </Step>
+
+  <Step title="Submit the form">
+    Click **Install** (or equivalent submit button). The frontend calls `POST /api/Installer/Install` with your form data.
+
+    The server then:
+    1. Seeds the role definitions (`NormalUser` and `SystemAdmin`).
+    2. Creates the tenant, customer, and admin user records.
+    3. Seeds the data dictionary used by rule chains and the UI.
+
+    If the request succeeds, the API returns `ApiCode.Success` and the instance is marked as installed.
+  </Step>
+
+  <Step title="Log in">
+    After successful submission, the frontend redirects you to `/login`. Use the email and password you entered in the previous step to log in as `SystemAdmin`.
+
+    Continue to the [first login](/getting-started/first-login) guide to orient yourself in the dashboard.
+  </Step>
+</Steps>
+
+## Troubleshooting
+
+<AccordionGroup>
+  <Accordion title="The page keeps redirecting back to /installer">
+    The installer redirect is triggered whenever `_context.Relationship.Any()` returns `false` — meaning no tenant relationships were written. This usually points to a database problem.
+
+    Check the following:
+    - Backend logs for migration or connection errors.
+    - Database connectivity from the IoTSharp host (try `psql` or `sqlite3` manually).
+    - Whether the `appsettings` file for the active environment is present and correctly formatted.
+  </Accordion>
+
+  <Accordion title="Submit returns an API error">
+    If the form submission returns a 4xx or 5xx response:
+    - Open the browser developer tools **Network** tab and inspect the response body for the `ApiCode` and message.
+    - Confirm the frontend can reach the backend — if IoTSharp runs behind a reverse proxy, verify that `/api` requests are forwarded correctly.
+    - Check the backend logs for exception details, particularly database constraint violations or missing migration steps.
+  </Accordion>
+</AccordionGroup>

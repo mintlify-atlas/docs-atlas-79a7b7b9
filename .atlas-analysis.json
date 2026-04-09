@@ -1,0 +1,99 @@
+{
+  "projectType": "saas",
+  "projectName": "IoTSharp",
+  "projectDescription": "IoTSharp is an open-source industrial IoT platform for device connectivity, telemetry collection, rule-chain processing, visualization, and multi-tenant management.",
+  "theme": "aspen",
+  "primaryColor": "#4f47fc",
+  "lightColor": "#ac9cfc",
+  "darkColor": null,
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "getting-started/installation-options",
+              "getting-started/installer",
+              "getting-started/first-login"
+            ]
+          },
+          {
+            "group": "Platform Overview",
+            "pages": [
+              "overview/product-overview",
+              "overview/architecture"
+            ]
+          },
+          {
+            "group": "User Guide",
+            "pages": [
+              "user-guide/dashboard",
+              "user-guide/devices-and-gateways",
+              "user-guide/rules-and-scenarios",
+              "user-guide/alarms",
+              "user-guide/products-and-assets",
+              "user-guide/system-management"
+            ]
+          },
+          {
+            "group": "Deployment & Configuration",
+            "pages": [
+              "deployment/docker",
+              "deployment/docker-desktop-extension",
+              "deployment/windows-service",
+              "deployment/linux-service",
+              "configuration/appsettings"
+            ]
+          },
+          {
+            "group": "Integrations",
+            "pages": [
+              "integrations/protocols",
+              "integrations/web-api",
+              "integrations/sdks"
+            ]
+          },
+          {
+            "group": "Operations",
+            "pages": [
+              "operations/troubleshooting",
+              "operations/release-distribution-plan"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Multi-protocol device connectivity (HTTP, MQTT, CoAP)",
+    "Rule chain engine with visual designer and simulator",
+    "Multi-tenant architecture with role-based access control",
+    "Telemetry storage with support for relational and time-series databases",
+    "Digital twin model for devices, gateways, products, and assets",
+    "Docker, Windows service, and Linux service deployment",
+    "Real-time dashboard and alarm management",
+    "Gateway support for industrial protocols (Modbus, OPC UA)"
+  ],
+  "publicApiSurface": [
+    "POST /api/Account/Login",
+    "GET /api/Devices",
+    "POST /api/Devices",
+    "GET /api/Devices/{id}/Telemetry",
+    "GET /api/Alarms",
+    "GET /api/Rules",
+    "POST /api/Rules",
+    "GET /api/Tenants",
+    "GET /api/Customers",
+    "GET /api/Produces",
+    "GET /api/Assets",
+    "GET /api/Menu/GetProfile",
+    "MQTT telemetry publish",
+    "MQTT attribute sync",
+    "CoAP device access",
+    "IoTSharp.Sdk.Http NuGet package",
+    "IoTSharp.Sdk.MQTT NuGet package"
+  ]
+}

@@ -1,0 +1,216 @@
+---
+title: "Web API"
+description: "Using the IoTSharp REST API to manage the platform and read device data"
+---
+
+IoTSharp exposes a complete REST API for every platform operation — device provisioning, telemetry queries, alarm management, rule chains, tenant administration, and more. All endpoints require a JWT Bearer token except the login endpoint and a small set of device data endpoints that use per-device access tokens.
+
+<Note>
+Swagger UI is available at `/swagger` after deployment. It lists every endpoint with request/response schemas and an interactive test console.
+</Note>
+
+## Authentication
+
+<Steps>
+  <Step title="Login and obtain a JWT">
+    POST your credentials to `/api/Account/Login`. The response contains `access_token`, `refresh_token`, and the token expiry.
+
+    ```bash curl
+    curl -X POST "https://<host>/api/Account/Login" \
+      -H "Content-Type: application/json" \
+      -d '{
+        "userName": "admin@example.com",
+        "password": "YourPassword123"
+      }'
+    ```
+
+    Successful response:
+
+    ```json json
+    {
+      "code": 10000,
+      "msg": "Ok",
+      "data": {
+        "succeeded": true,
+        "userName": "admin@example.com",
+        "roles": ["SystemAdmin", "TenantAdmin", "CustomerAdmin", "NormalUser"],
+        "token": {
+          "access_token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+          "refresh_token": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+          "expires_in": 86400,
+          "expires": "2026-04-10T12:00:00Z"
+        }
+      }
+    }
+    ```
+
+    The token is signed with HMAC-SHA256. Claims embedded in it include the user's email, tenant ID, customer ID, and roles (source: `IoTSharp/Controllers/AccountController.cs:218`).
+  </Step>
+  <Step title="Attach the token to subsequent requests">
+    Add the `Authorization` header to every API call:
+
+    ```
+    Authorization: Bearer <access_token>
+    ```
+
+    ```bash curl
+    curl "https://<host>/api/Devices/Customers?customerId=<customer-id>&Offset=0&Limit=20" \
+      -H "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..."
+    ```
+  </Step>
+  <Step title="Refresh the token before it expires">
+    Use the `refresh_token` to obtain a new access token without re-entering credentials:
+
+    ```bash curl
+    curl -X POST "https://<host>/api/Account/RefreshToken" \
+      -H "Content-Type: application/json" \
+      -H "Authorization: Bearer <current_access_token>" \
+      -d '{"refreshToken": "<refresh_token>"}'
+    ```
+  </Step>
+</Steps>
+
+## JWT token fields
+
+| Field | Description |
+|-------|-------------|
+| `access_token` | Bearer token to include in the `Authorization` header |
+| `refresh_token` | Opaque token used to obtain a new access token |
+| `expires_in` | Token lifetime in seconds (configured via `JwtExpireHours` in `appsettings.json`) |
+| `expires` | Absolute UTC expiry timestamp |
+
+## Common endpoints
+
+### Account and user management
+
+| Method | Path | Role required | Description |
+|--------|------|---------------|-------------|
+| `POST` | `/api/Account/Login` | None | Authenticate and obtain JWT |
+| `GET` | `/api/Account/MyInfo` | `NormalUser` | Get current user profile, roles, customer, and tenant |
+| `POST` | `/api/Account/Logout` | None | Sign out |
+| `POST` | `/api/Account/RefreshToken` | Authenticated | Renew access token |
+| `POST` | `/api/Account/Register` | None | Register a new user under an existing customer |
+| `POST` | `/api/Account/Create` | None | Bootstrap a new tenant, customer, and admin user |
+
+### Devices
+
+| Method | Path | Role required | Description |
+|--------|------|---------------|-------------|
+| `GET` | `/api/Devices/Customers` | `NormalUser` | List devices for a customer (paginated) |
+| `GET` | `/api/Devices/Devices/Customers/All` | `NormalUser` | List all devices for a customer |
+| `GET` | `/api/Devices/{id}` | `NormalUser` | Get device details |
+| `POST` | `/api/Devices` | `CustomerAdmin` | Create a device |
+| `PUT` | `/api/Devices/{id}` | `CustomerAdmin` | Update a device |
+| `DELETE` | `/api/Devices/{id}` | `CustomerAdmin` | Delete a device |
+| `GET` | `/api/Devices/{deviceId}/Identity` | `NormalUser` | Get device authentication identity |
+| `GET` | `/api/Devices/{deviceId}/CreateX509Identity` | `NormalUser` | Issue an X.509 client certificate for MQTT TLS |
+| `GET` | `/api/Devices/{deviceId}/DownloadCertificates` | None | Download `ca.crt`, `client.crt`, `client.key` as a ZIP |
+
+### Telemetry and attributes
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `POST` | `/api/Devices/{access_token}/Telemetry` | Access token | Upload telemetry (device-facing, no JWT required) |
+| `GET` | `/api/Devices/{deviceId}/TelemetryLatest` | `NormalUser` + JWT | Latest telemetry for all keys |
+| `GET` | `/api/Devices/{deviceId}/TelemetryLatest/{keys}` | `NormalUser` + JWT | Latest telemetry for specific keys |
+| `GET` | `/api/Devices/{deviceId}/TelemetryData/{keys}/{begin}/{end}` | `NormalUser` + JWT | Historical telemetry in a time range |
+| `POST` | `/api/Devices/{deviceId}/TelemetryData` | `NormalUser` + JWT | Historical telemetry with aggregation options |
+| `POST` | `/api/Devices/{access_token}/Attributes` | Access token | Upload client-side attributes (device-facing) |
+| `GET` | `/api/Devices/{access_token}/Attributes/{dataSide}` | Access token | Read attributes by data side and keys |
+| `GET` | `/api/Devices/{deviceId}/AttributeLatest` | `NormalUser` + JWT | Latest attributes for a device |
+| `GET` | `/api/Devices/{deviceId}/AttributeLatest/{keys}` | `NormalUser` + JWT | Latest attributes for specific keys |
+
+<Note>
+Device-facing endpoints (`/api/Devices/{access_token}/...`) use the device's per-device access token in the URL path rather than a JWT Bearer header. These endpoints are marked `[AllowAnonymous]` in the controller source.
+</Note>
+
+### RPC
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `POST` | `/api/Devices/{access_token}/Rpc/{method}` | Access token | Invoke a method on a device and wait for its response |
+
+### Example: list devices for a customer
+
+```bash curl
+curl "https://<host>/api/Devices/Customers?customerId=<customer-id>&Offset=0&Limit=10" \
+  -H "Authorization: Bearer <access_token>"
+```
+
+Response:
+
+```json json
+{
+  "code": 10000,
+  "msg": "OK",
+  "data": {
+    "total": 3,
+    "rows": [
+      {
+        "id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+        "name": "sensor-01",
+        "identityId": "my-access-token",
+        "identityType": "AccessToken",
+        "deviceType": "Device",
+        "active": true,
+        "lastActivityDateTime": "2026-04-09T08:30:00Z",
+        "tenantId": "...",
+        "customerId": "..."
+      }
+    ]
+  }
+}
+```
+
+### Example: query telemetry with aggregation
+
+```bash curl
+curl -X POST "https://<host>/api/Devices/<device-id>/TelemetryData" \
+  -H "Authorization: Bearer <access_token>" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "keys": "temperature,humidity",
+    "begin": "2026-04-09T00:00:00Z",
+    "end": "2026-04-09T23:59:59Z",
+    "every": "00:01:00",
+    "aggregate": "Mean"
+  }'
+```
+
+## Role model
+
+IoTSharp uses role-based authorization. The roles form a hierarchy from least to most privileged:
+
+| Role | Scope |
+|------|-------|
+| `Anonymous` | No access to protected resources |
+| `NormalUser` | Read access to devices, telemetry, and attributes within their customer |
+| `CustomerAdmin` | Create, update, and delete devices; manage users within their customer |
+| `TenantAdmin` | Manage all customers and users within their tenant |
+| `SystemAdmin` | Full platform access |
+
+<Tip>
+After login, the `roles` array in the response lists every role the user holds. A user with `CustomerAdmin` also holds `NormalUser` and `Anonymous` by default when created via the `Create` endpoint.
+</Tip>
+
+## API response structure
+
+All JSON responses share a common envelope:
+
+```json json
+{
+  "code": 10000,
+  "msg": "Ok",
+  "data": { }
+}
+```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `code` | integer | `10000` = success; non-zero values are error codes defined in `ApiCode` |
+| `msg` | string | Human-readable result message |
+| `data` | object or array | The response payload; `null` on error |
+
+## Swagger UI
+
+Navigate to `https://<host>/swagger` in a browser after deployment. The UI is generated from the controller XML documentation and lets you authenticate with a Bearer token, explore all endpoints, and send test requests directly from the browser.

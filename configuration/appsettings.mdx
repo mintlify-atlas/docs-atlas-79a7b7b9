@@ -1,0 +1,249 @@
+---
+title: "Application configuration"
+description: "Configuring IoTSharp via appsettings JSON files."
+---
+
+IoTSharp uses the standard ASP.NET Core configuration system. Settings are stored in JSON files that are merged at startup. Environment-specific files override the base `appsettings.json`, so you can keep secrets and connection strings out of source control.
+
+## How environment selection works
+
+ASP.NET Core reads the `ASPNETCORE_ENVIRONMENT` environment variable and loads:
+
+1. `appsettings.json` — base defaults (always loaded)
+2. `appsettings.{Environment}.json` — environment overlay (merged on top)
+
+Set the variable before starting IoTSharp:
+
+<Tabs>
+  <Tab title="Docker Compose">
+    ```yaml
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Production
+    ```
+  </Tab>
+  <Tab title="systemd service">
+    ```ini
+    Environment=ASPNETCORE_ENVIRONMENT=Production
+    ```
+  </Tab>
+  <Tab title="Windows service (PowerShell)">
+    ```powershell
+    [System.Environment]::SetEnvironmentVariable(
+      "ASPNETCORE_ENVIRONMENT", "Production", "Machine"
+    )
+    ```
+  </Tab>
+  <Tab title="Shell">
+    ```bash
+    export ASPNETCORE_ENVIRONMENT=Production
+    ./IoTSharp
+    ```
+  </Tab>
+</Tabs>
+
+## Available environment presets
+
+The repository ships the following ready-made configuration files:
+
+| File                         | Database     | Notes                                    |
+|------------------------------|--------------|------------------------------------------|
+| `appsettings.json`           | —            | Base defaults; JWT settings only         |
+| `appsettings.Sqlite.json`    | SQLite       | Zero-dependency, good for development    |
+| `appsettings.PostgreSql.json`| PostgreSQL   | Production-grade relational store        |
+| `appsettings.MySql.json`     | MySQL        | Alternative relational store             |
+| `appsettings.SQLServer.json` | SQL Server   | Microsoft SQL Server                     |
+| `appsettings.InfluxDB.json`  | InfluxDB     | Time-series telemetry backend            |
+
+## Base configuration (appsettings.json)
+
+```json appsettings.json
+{
+  "Logging": {
+    "LogLevel": {
+      "Default": "Warning",
+      "Microsoft": "Warning"
+    }
+  },
+  "JwtKey": "iotsharpiotsharpiotsharpiotsharpiotsharp",
+  "JwtExpireHours": 3,
+  "JwtIssuer": "IoTSharp.Net",
+  "JwtAudience": "IoTSharp.Net",
+  "AllowedHosts": "*"
+}
+```
+
+## Database configuration
+
+<Tabs>
+  <Tab title="SQLite">
+    SQLite requires no external database server. Both the primary store and telemetry storage are single files on disk. Use this for development, evaluation, or low-volume edge deployments.
+
+    ```json appsettings.Sqlite.json
+    {
+      "Logging": {
+        "LogLevel": {
+          "Default": "Information",
+          "System": "Information",
+          "Microsoft": "Information"
+        }
+      },
+      "DataBase": "Sqlite",
+      "ConnectionStrings": {
+        "IoTSharp": "Data Source=.data/IoTSharp.db",
+        "TelemetryStorage": "Data Source=.data/TelemetryStorage.db"
+      },
+      "EventBusStore": "InMemory",
+      "EventBusMQ": "InMemory",
+      "TelemetryStorage": "Sharding",
+      "RootKey": "kissme",
+      "EventBus": "Shashlik"
+    }
+    ```
+
+    <Tip>
+      The paths `Data Source=.data/IoTSharp.db` are relative to the process working directory. When running as a Windows or Linux service, the working directory is fixed to the installation/deployment directory, so the `.data/` folder will be created there automatically on first run.
+    </Tip>
+  </Tab>
+
+  <Tab title="PostgreSQL">
+    PostgreSQL (including TimescaleDB) is the recommended database for production. Both the primary store and telemetry storage point to the same database by default; you can split them across separate databases if needed.
+
+    ```json appsettings.PostgreSql.json
+    {
+      "Logging": {
+        "LogLevel": {
+          "Default": "Debug",
+          "System": "Information",
+          "Microsoft": "Information"
+        }
+      },
+      "DataBase": "PostgreSql",
+      "ConnectionStrings": {
+        "IoTSharp": "Server=localhost;Database=IoTSharp;Username=postgres;Password=future;Include Error Detail=true;",
+        "TelemetryStorage": "Server=localhost;Database=IoTSharp;Username=postgres;Password=future;Include Error Detail=true;"
+      },
+      "MqttBroker": {
+        "EnableTls": true
+      },
+      "JwtKey": "iotsharpiotsharpiotsharpiotsharpiotsharp",
+      "JwtExpireHours": 3,
+      "JwtIssuer": "IoTSharp.Net",
+      "JwtAudience": "IoTSharp.Net",
+      "EventBusStore": "InMemory",
+      "EventBusMQ": "InMemory",
+      "TelemetryStorage": "Sharding"
+    }
+    ```
+
+    When using Docker Compose, replace `localhost` with the service name of the database container (e.g., `pgsql`):
+
+    ```json
+    "IoTSharp": "Server=pgsql;Database=IoTSharp;Username=postgres;Password=<password>;Include Error Detail=true;"
+    ```
+  </Tab>
+</Tabs>
+
+## Key configuration options
+
+### DataBase
+
+Controls which relational database provider is used for the primary data store.
+
+```json
+"DataBase": "Sqlite"
+```
+
+Supported values: `Sqlite`, `PostgreSql`, `MySql`, `SQLServer`, `Oracle`, `Cassandra`, `ClickHouse`, `InMemory`.
+
+### ConnectionStrings
+
+| Key                | Purpose                                                                 |
+|--------------------|-------------------------------------------------------------------------|
+| `IoTSharp`         | Primary database — devices, tenants, rules, users.                      |
+| `TelemetryStorage` | Telemetry data storage. Can point to a different database or time-series store. |
+
+### TelemetryStorage
+
+Selects the telemetry storage backend:
+
+```json
+"TelemetryStorage": "Sharding"
+```
+
+| Value         | Description                                                        |
+|---------------|--------------------------------------------------------------------|
+| `SingleTable` | Stores telemetry in a single table in the primary relational database. Default when the primary DB does not support sharding. |
+| `Sharding`    | Stores telemetry in the relational database using time-based table sharding. |
+| `InfluxDB`    | Routes telemetry writes to an InfluxDB v2 instance.                |
+| `TimescaleDB` | Stores telemetry in TimescaleDB (a PostgreSQL extension).          |
+| `Taos`        | Stores telemetry in TDengine (taos) time-series database.          |
+| `IoTDB`       | Stores telemetry in Apache IoTDB.                                  |
+| `PinusDB`     | Stores telemetry in PinusDB.                                       |
+
+### EventBusMQ and EventBusStore
+
+Control the internal event bus:
+
+```json
+"EventBusStore": "InMemory",
+"EventBusMQ": "InMemory"
+```
+
+Set `EventBusMQ` to `RabbitMQ` and provide a RabbitMQ connection string when you need a durable, distributed message bus in production.
+
+### MqttBroker
+
+```json
+"MqttBroker": {
+  "EnableTls": true
+}
+```
+
+Set `EnableTls: true` to enable TLS on the MQTT broker (port 8883). The certificate is sourced from the `security/` directory.
+
+## JWT authentication settings
+
+IoTSharp issues JWT tokens for API and dashboard authentication. These four fields are required:
+
+| Field             | Default value                                  | Description                                           |
+|-------------------|------------------------------------------------|-------------------------------------------------------|
+| `JwtKey`          | `iotsharpiotsharpiotsharpiotsharpiotsharp`     | Signing key — **change this in production**.          |
+| `JwtIssuer`       | `IoTSharp.Net`                                 | Token issuer claim.                                   |
+| `JwtAudience`     | `IoTSharp.Net`                                 | Token audience claim.                                 |
+| `JwtExpireHours`  | `3`                                            | Token lifetime in hours.                              |
+
+```json
+"JwtKey": "replace-with-a-long-random-secret-in-production",
+"JwtExpireHours": 3,
+"JwtIssuer": "IoTSharp.Net",
+"JwtAudience": "IoTSharp.Net"
+```
+
+<Warning>
+  The default `JwtKey` is public knowledge. Always replace it with a strong random secret before deploying to any environment that is reachable from a network.
+</Warning>
+
+## ACME and TLS certificates
+
+If you enable automatic certificate provisioning via ACME (Let's Encrypt), set the `IOTSHARP_ACME` environment variable to `"true"` and ensure the `security/` directory is writable by the IoTSharp process:
+
+```bash
+IOTSHARP_ACME=true ./IoTSharp
+```
+
+Key checklist:
+
+- The `security/` directory must be writable by the user running IoTSharp.
+- Port 80 must be reachable from the internet for the HTTP-01 ACME challenge.
+- Mount `security/` to a persistent volume when using Docker so certificates survive container restarts.
+
+<Tip>
+  If you use a reverse proxy (Nginx, Caddy, Traefik) for TLS termination, you do not need to configure ACME in IoTSharp. Let the proxy handle certificates and forward plain HTTP to IoTSharp internally.
+</Tip>
+
+## Security best practices
+
+- Store secrets (`JwtKey`, database passwords) in environment variables or a secrets manager — not in files committed to version control.
+- Use separate `appsettings.Production.json` files for each environment, and keep them outside the repository.
+- Rotate `JwtKey` periodically; existing sessions will be invalidated.
+- Use `Debug` log level only in development. Set it to `Warning` or `Information` in production to avoid logging sensitive data.

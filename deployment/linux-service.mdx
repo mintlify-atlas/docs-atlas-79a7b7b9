@@ -1,0 +1,178 @@
+---
+title: "Linux service deployment"
+description: "Running IoTSharp as a Linux systemd service."
+---
+
+On Linux, IoTSharp can run as a systemd service. This gives you automatic startup on boot, service supervision (automatic restart on crash), and structured log output via `journald`.
+
+<Note>
+  For most production Linux deployments, [Docker](/deployment/docker) is the recommended approach. The bare-metal systemd method described here is useful when you cannot run Docker or need tighter OS-level integration.
+</Note>
+
+## Prerequisites
+
+- A Linux distribution with systemd (Debian 11+, Ubuntu 22.04+, RHEL 8+, or equivalent)
+- .NET 10 runtime installed (or use the self-contained publish artifact, which bundles the runtime)
+- `sudo` / root access
+
+## Deploying the binary
+
+<Steps>
+  <Step title="Create the working directory">
+    The service expects its files at `/var/lib/iotsharp`. Create the directory and a dedicated system user:
+
+    ```bash
+    sudo mkdir -p /var/lib/iotsharp
+    sudo useradd --system --no-create-home --shell /usr/sbin/nologin iotsharp
+    sudo chown iotsharp:iotsharp /var/lib/iotsharp
+    ```
+  </Step>
+
+  <Step title="Extract the release archive">
+    Download the latest Linux publish artifact from the [GitHub Releases page](https://github.com/IoTSharp/IoTSharp/releases) and extract it to `/var/lib/iotsharp`:
+
+    ```bash
+    # Replace <version> with the actual release tag, e.g. 5.3.0
+    tar -xzf iotsharp-linux-x64-<version>.tar.gz -C /var/lib/iotsharp
+    chmod +x /var/lib/iotsharp/IoTSharp
+    ```
+  </Step>
+
+  <Step title="Place your configuration file">
+    Copy your environment-specific `appsettings` file into the working directory:
+
+    ```bash
+    sudo cp appsettings.Production.json /var/lib/iotsharp/
+    sudo chown iotsharp:iotsharp /var/lib/iotsharp/appsettings.Production.json
+    ```
+
+    See [Application configuration](/configuration/appsettings) for the full list of settings.
+  </Step>
+
+  <Step title="Create the systemd service unit">
+    Create the unit file at `/etc/systemd/system/iotsharp.service`. The content below matches the reference file shipped in the repository (`IoTSharp/iotsharp.service`):
+
+    ```ini /etc/systemd/system/iotsharp.service
+    [Unit]
+    Description=IoTSharp running on Linux
+
+    [Service]
+    WorkingDirectory=/var/lib/iotsharp
+    ExecStart=/var/lib/iotsharp/IoTSharp
+    Restart=always
+    # Restart service after 10 seconds if IoTSharp crashes
+    RestartSec=10
+    KillSignal=SIGINT
+    SyslogIdentifier=iotsharp
+    User=iotsharp
+    Environment=ASPNETCORE_ENVIRONMENT=Production
+    Environment=DOTNET_PRINT_TELEMETRY_MESSAGE=false
+
+    [Install]
+    WantedBy=multi-user.target
+    ```
+
+    <Note>
+      `WorkingDirectory` must match the directory where you extracted the archive. All relative paths in `appsettings.json` (for example, SQLite file paths like `.data/IoTSharp.db`) are resolved relative to this directory.
+    </Note>
+  </Step>
+
+  <Step title="Reload systemd and enable the service">
+    ```bash
+    sudo systemctl daemon-reload
+    sudo systemctl enable iotsharp
+    sudo systemctl start iotsharp
+    ```
+
+    The `enable` command creates the symlink that starts IoTSharp automatically on boot.
+  </Step>
+
+  <Step title="Verify the service is running">
+    ```bash
+    sudo systemctl status iotsharp
+    ```
+
+    A healthy service shows `Active: active (running)`.
+  </Step>
+
+  <Step title="Complete first-time setup">
+    Open `http://<server-ip>:2927` in your browser. On a fresh install you are redirected to the Installer page.
+  </Step>
+</Steps>
+
+## Managing the service
+
+```bash
+# Start
+sudo systemctl start iotsharp
+
+# Stop
+sudo systemctl stop iotsharp
+
+# Restart
+sudo systemctl restart iotsharp
+
+# Disable autostart
+sudo systemctl disable iotsharp
+```
+
+## Viewing logs
+
+IoTSharp writes structured output to the system journal. Use `journalctl` to read it:
+
+```bash
+# Follow live output
+sudo journalctl -u iotsharp -f
+
+# Show the last 100 lines
+sudo journalctl -u iotsharp -n 100
+
+# Show logs since last boot
+sudo journalctl -u iotsharp -b
+```
+
+The `SyslogIdentifier=iotsharp` in the unit file lets you filter by identifier directly:
+
+```bash
+sudo journalctl -t iotsharp -f
+```
+
+## File layout
+
+After a successful deployment the working directory should look like this:
+
+```text
+/var/lib/iotsharp/
+├── IoTSharp                      # Main executable
+├── appsettings.json              # Base configuration
+├── appsettings.Production.json   # Production overrides (connection strings, secrets)
+├── .data/                        # SQLite files (if using SQLite)
+│   ├── IoTSharp.db
+│   └── TelemetryStorage.db
+└── security/                     # TLS certificates (auto-created by ACME if enabled)
+```
+
+<Warning>
+  Make sure `/var/lib/iotsharp/security` is writable by the `iotsharp` user if you use ACME or TLS mutual authentication. The service will fail to start if the directory is not accessible.
+
+  ```bash
+  sudo chown -R iotsharp:iotsharp /var/lib/iotsharp/security
+  ```
+</Warning>
+
+## Firewall rules
+
+Open the ports IoTSharp listens on. Using `ufw`:
+
+```bash
+sudo ufw allow 2927/tcp   # Web UI & REST API
+sudo ufw allow 1883/tcp   # MQTT
+sudo ufw allow 8883/tcp   # MQTT over TLS
+sudo ufw allow 5683/udp   # CoAP
+sudo ufw allow 5684/udp   # CoAP over DTLS
+sudo ufw allow 502/tcp    # Modbus TCP
+```
+
+<Tip>
+  Place a reverse proxy such as Nginx or Caddy in front of port 2927 to handle HTTPS termination. Set `ASPNETCORE_URLS=http://+:8080` (or any internal port) and forward from the proxy to that address.
+</Tip>

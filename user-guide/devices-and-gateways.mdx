@@ -1,0 +1,130 @@
+---
+title: "Devices and gateways"
+description: "Managing devices and gateways in IoTSharp — from creation and configuration to telemetry, certificates, and rule chain binding."
+---
+
+Devices and gateways are the core objects in IoTSharp. A **device** represents a single connected endpoint. A **gateway** represents a field-side aggregator that manages one or more sub-devices through a common connection. Both are managed under **Digital Twin → Device Management**.
+
+## Recommended workflow
+
+Follow this sequence when onboarding new hardware:
+
+<Steps>
+  <Step title="Create a product model">
+    Go to **Product Management → Product List** and create a product that represents the device type. Define its default attributes, identity type, and timeout. This acts as a template so you avoid repeating configuration for every device of the same model.
+  </Step>
+  <Step title="Create the device or gateway">
+    Navigate to **Digital Twin → Device Management** and click **Add Device**. Select the product you just created. IoTSharp automatically inherits the product's default attributes and identity settings.
+  </Step>
+  <Step title="Configure identity and credentials">
+    In the device detail, select the authentication method — **Access Token**, **Username/Password**, or **X.509 Certificate**. For X.509, generate the certificate from the device detail screen, then download the ZIP archive containing `ca.crt`, `client.crt`, and `client.key`.
+  </Step>
+  <Step title="Verify connectivity and telemetry">
+    Connect the physical device using the credentials you configured. Return to the device detail in IoTSharp and check the **Latest Telemetry** and **Latest Attributes** tabs to confirm data is arriving. The **Active** flag and **Last Activity** timestamp confirm the device has been seen online.
+  </Step>
+  <Step title="Bind a rule chain">
+    Once the device is online and sending data, go to the **Rule Chains** tab in the device detail and bind one or more rule chains. The rule engine will then process every incoming message from this device.
+  </Step>
+</Steps>
+
+## Device list
+
+The device list under **Digital Twin → Device Management** shows all devices belonging to your customer account. You can:
+
+- Search by device name or ID
+- Filter to show only **active** devices (those that have recently reported)
+- View the device type (Device or Gateway), tenant, customer, and last activity timestamp
+
+<Note>
+  The list is paginated. Use the search box to narrow results when managing large fleets. You can search by either the device name or its UUID.
+</Note>
+
+## Device detail
+
+Clicking a device opens its detail view. The tabs available are:
+
+<Tabs>
+  <Tab title="Info">
+    Displays the device name, type, owner (for sub-devices of a gateway), timeout setting, tenant, and customer. CustomerAdmin users can edit the name, type, and timeout here.
+  </Tab>
+  <Tab title="Latest attributes">
+    Shows all attribute key-value pairs currently stored for the device, categorized by data side (client-side vs. server-side). Attributes are updated each time the device or a rule chain writes a value.
+  </Tab>
+  <Tab title="Latest telemetry">
+    Displays the most recent value for each telemetry key reported by the device. Use this to confirm that sensors are returning expected values after connection.
+  </Tab>
+  <Tab title="Historical telemetry">
+    Query telemetry over a time range with optional aggregation (mean, sum, count, etc.). Select specific keys or use `all` to retrieve every metric. Results can be scoped by start and end timestamp.
+  </Tab>
+  <Tab title="Identity">
+    Shows the current authentication type and identity ID. Use this tab to switch between token-based and certificate-based authentication, or to view the thumbprint of an existing X.509 identity.
+  </Tab>
+  <Tab title="Rule chains">
+    Lists rule chains currently bound to the device. Add or remove bindings here. A device can be bound to multiple rule chains; all will execute on each incoming message.
+  </Tab>
+</Tabs>
+
+## Certificate download
+
+IoTSharp supports **X.509 mutual TLS** authentication for MQTT. When you switch a device to X.509 identity type, the platform generates a client certificate signed by the configured CA.
+
+To download the certificate bundle:
+
+1. Open the device detail and go to the **Identity** tab.
+2. Click **Generate X.509 Certificate** if one has not yet been created.
+3. Click **Download Certificates**.
+4. IoTSharp returns a ZIP archive named `client_<deviceId>.zip` containing:
+   - `ca.crt` — the platform CA certificate
+   - `client.crt` — the device's public certificate
+   - `client.key` — the device's private key
+
+<Warning>
+  The private key is only available at download time. If you lose the downloaded archive, you must regenerate the certificate. This invalidates the existing certificate and requires re-provisioning the device.
+</Warning>
+
+## Device backup
+
+The device detail includes a backup option that exports the current device configuration — including its attributes, identity type, and rule chain bindings — as a restorable snapshot. Use this before making significant configuration changes.
+
+## Gateways
+
+A gateway is a special device type (`DeviceType = Gateway`) that acts as a proxy for sub-devices that cannot connect directly to IoTSharp. The gateway connects using its own credentials and reports data on behalf of sub-devices using their names as identifiers.
+
+<CardGroup cols={2}>
+  <Card title="Gateway list" icon="network-wired">
+    Gateways appear alongside regular devices in the device list. They are identified by the **Gateway** device type badge.
+  </Card>
+  <Card title="Sub-device management" icon="sitemap">
+    Devices owned by a gateway are displayed with the gateway's name as their owner. Before deleting a gateway, all sub-devices must be removed from it.
+  </Card>
+  <Card title="Gateway designer" icon="pen-ruler">
+    The gateway designer lets you configure field-side data collection using visual designer panels. Supported protocols include **Modbus** and **OPC UA**.
+  </Card>
+  <Card title="RPC to sub-devices" icon="terminal">
+    Remote procedure calls sent to a gateway sub-device are routed by the gateway using the sub-device's name rather than its ID, since the physical gateway client does not know internal UUIDs.
+  </Card>
+</CardGroup>
+
+### Gateway designer protocols
+
+<Tabs>
+  <Tab title="Modbus">
+    The Modbus designer allows you to configure register maps, polling intervals, and data type mappings for Modbus RTU or TCP devices connected through the gateway. Each register is mapped to a telemetry or attribute key in IoTSharp.
+  </Tab>
+  <Tab title="OPC UA">
+    The OPC UA designer connects to an OPC UA server and lets you browse the node tree, select monitored items, and define subscription intervals. Node values are forwarded as IoTSharp telemetry.
+  </Tab>
+</Tabs>
+
+## Deleting devices and gateways
+
+Before deleting a device, IoTSharp checks that:
+- The device is not associated with any assets. Remove it from all assets first.
+
+Before deleting a gateway, IoTSharp checks that:
+- All sub-devices have been removed from the gateway.
+- The gateway is not associated with any assets.
+
+<Warning>
+  Deleting a device permanently removes its identity, all stored attribute and telemetry data, and its rule chain bindings. This action cannot be undone.
+</Warning>

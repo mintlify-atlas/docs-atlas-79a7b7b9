@@ -1,0 +1,121 @@
+---
+title: "Alarms"
+description: "Monitoring and managing device alarms in IoTSharp — understanding alarm states, how alarms are triggered, and how to acknowledge and clear them."
+---
+
+Alarms in IoTSharp represent abnormal conditions detected on devices, gateways, or assets. They provide a centralized place to see what is wrong, who or what caused it, and whether the issue has been addressed. The alarm list is accessible at **Digital Twin → Device Alarms**.
+
+## How alarms are triggered
+
+Most alarms are not raised directly by devices. Instead, they are produced by **rule chains** that evaluate incoming telemetry or attribute data against defined conditions. When a condition is met — for example, temperature exceeding a threshold — the rule chain creates or updates an alarm record.
+
+Alarms can originate from three types of sources:
+
+| Originator type | Description |
+|---|---|
+| Device | A standard connected device reported an anomalous condition. |
+| Gateway | A gateway or one of its sub-devices triggered the alarm. |
+| Asset | An asset-level calculation or aggregation produced the alarm. |
+
+<Note>
+  Because alarms are rule-chain-driven, a device can appear healthy (online, sending data) while still generating alarms — if the data it sends crosses a business threshold defined in the rule chain.
+</Note>
+
+## Alarm states
+
+Each alarm moves through a lifecycle. The state reflects both whether the condition is still active and whether a human has acknowledged the alarm.
+
+<CardGroup cols={2}>
+  <Card title="Active — Unacknowledged" icon="circle-exclamation">
+    The condition is ongoing and no operator has reviewed it yet. This is the initial state when an alarm is first triggered.
+  </Card>
+  <Card title="Active — Acknowledged" icon="circle-check">
+    The condition is still ongoing, but an operator has seen and acknowledged the alarm. The acknowledgment timestamp is recorded.
+  </Card>
+  <Card title="Cleared — Unacknowledged" icon="circle-xmark">
+    The triggering condition has resolved (the rule chain cleared the alarm), but no operator has acknowledged it yet.
+  </Card>
+  <Card title="Cleared — Acknowledged" icon="badge-check">
+    The condition has resolved and an operator has acknowledged the alarm (`Cleared_Act`). This is the terminal state for a fully handled alarm.
+  </Card>
+</CardGroup>
+
+## Alarm list
+
+The alarm list shows all alarms for your customer account, ordered by acknowledgment time (most recent first). Each row displays:
+
+- **Alarm type** — a descriptive label set by the rule chain (e.g., `HighTemperature`, `ConnectionLost`)
+- **Severity** — the urgency level assigned when the alarm was created
+- **Status** — the current lifecycle state
+- **Originator** — the device, gateway, or asset that caused the alarm
+- **Start / End / Ack / Clear timestamps** — a full timeline of the alarm's progression
+
+### Filtering alarms
+
+Use the filter panel to narrow the alarm list by:
+
+- **Alarm type** — find alarms of a specific category
+- **Status** — for example, show only active unacknowledged alarms
+- **Severity** — focus on critical or major alarms first
+- **Originator type and ID** — investigate all alarms from a specific device or asset
+- **Date ranges** — for start, end, acknowledgment, or clear timestamps
+
+## Acknowledging an alarm
+
+Acknowledging an alarm records that an operator has reviewed it. It does not resolve the underlying condition — it is a workflow signal that the alarm is being handled.
+
+<Steps>
+  <Step title="Find the alarm">
+    Use the filter panel to locate the alarm. Filter by originator, type, or status to narrow the list.
+  </Step>
+  <Step title="Click Acknowledge">
+    Select the alarm row and click the **Acknowledge** action. The alarm status transitions:
+    - `Active_UnAck` → `Active_Ack`
+    - `Cleared_UnAck` → `Cleared_Ack`
+
+    The acknowledgment timestamp is set to the current UTC time.
+  </Step>
+</Steps>
+
+## Clearing an alarm
+
+Clearing an alarm marks the condition as resolved. Rule chains can clear alarms automatically when the triggering condition is no longer met. Operators can also clear alarms manually.
+
+<Steps>
+  <Step title="Find the alarm">
+    Locate the alarm in the list. Clearing is available for alarms in `Active_Ack` or `Active_UnAck` status.
+  </Step>
+  <Step title="Click Clear">
+    Click the **Clear** action on the alarm row. The alarm status transitions:
+    - `Active_Ack` → `Cleared_Act`
+    - `Active_UnAck` → `Active_Ack` (the alarm is acknowledged and the clear timestamp is set, but it still requires an explicit acknowledgment to reach `Cleared_Act`)
+
+    The clear timestamp is set to the current UTC time.
+  </Step>
+</Steps>
+
+## Investigating an alarm
+
+When you encounter an unexpected alarm, follow this diagnostic sequence:
+
+<Steps>
+  <Step title="Identify the originator">
+    Click the alarm row to see the originator type and name. Navigate to that device or asset to review its current state.
+  </Step>
+  <Step title="Check latest telemetry">
+    Open the originating device's **Latest Telemetry** tab. Look for values that are out of range or missing entirely, which would explain why the rule chain triggered the alarm.
+  </Step>
+  <Step title="Determine if the issue is persistent or transient">
+    Compare the alarm's **Start** and **End** timestamps. A very short window suggests a momentary spike; a long-running active alarm with no end time means the condition is ongoing.
+  </Step>
+  <Step title="Review the rule chain audit log">
+    Go to **Digital Twin → Rule Chain Audit** and filter by the device and the time window of the alarm. The audit log shows exactly which node in the rule chain triggered the alarm and what data was present at that moment.
+  </Step>
+  <Step title="Check the rule chain design">
+    If the alarm appears incorrect — triggered when it should not have been — open the associated rule chain in the designer and review the condition expressions on the sequence flows leading to the alarm node.
+  </Step>
+</Steps>
+
+<Tip>
+  Set up a regular review of alarms in the `Active_UnAck` state. Unacknowledged alarms accumulate quickly in busy deployments and can mask newer, more critical issues if the list becomes too long to scan.
+</Tip>

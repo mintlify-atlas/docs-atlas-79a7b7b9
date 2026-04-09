@@ -1,0 +1,357 @@
+---
+title: "Docker deployment"
+description: "Running IoTSharp with Docker and Docker Compose."
+---
+
+Docker is the recommended way to run IoTSharp in production. The official image is published to Docker Hub as [`maikebing/iotsharp`](https://hub.docker.com/r/maikebing/iotsharp) and includes the full server, MQTT broker, CoAP endpoint, and Modbus listener.
+
+## Prerequisites
+
+- Docker Engine 24+ or Docker Desktop
+- Docker Compose v2 (`docker compose` command)
+
+## Quick start
+
+The root `docker-compose.yml` pairs IoTSharp with TimescaleDB (PostgreSQL 17) and is the fastest path to a running instance.
+
+<Steps>
+  <Step title="Clone the repository or copy the compose file">
+    You only need the `docker-compose.yml` file and an `appsettings` overlay. Copy both to a working directory on your host.
+  </Step>
+
+  <Step title="Create your appsettings overlay">
+    The compose file mounts `./appsettings.Development.json` into the container. Create that file with your connection strings:
+
+    ```json appsettings.Development.json
+    {
+      "DataBase": "PostgreSql",
+      "ConnectionStrings": {
+        "IoTSharp": "Server=pgsql;Database=IoTSharp;Username=postgres;Password=BrrveCFVAZ6kM6vhjFMd;Include Error Detail=true;",
+        "TelemetryStorage": "Server=pgsql;Database=IoTSharp;Username=postgres;Password=BrrveCFVAZ6kM6vhjFMd;Include Error Detail=true;"
+      },
+      "EventBusStore": "InMemory",
+      "EventBusMQ": "InMemory",
+      "TelemetryStorage": "Sharding"
+    }
+    ```
+
+    <Note>
+      The hostname `pgsql` matches the service name defined in `docker-compose.yml`. Docker's internal DNS resolves it automatically inside the `iotsharp-network` bridge.
+    </Note>
+  </Step>
+
+  <Step title="Start the stack">
+    ```bash
+    docker compose up -d
+    ```
+
+    Docker pulls both images, starts TimescaleDB first, then starts IoTSharp once the database container is healthy.
+  </Step>
+
+  <Step title="Open the web UI">
+    Navigate to `http://localhost:2927`. If this is a fresh install you will be redirected to the Installer page to complete first-time initialization.
+  </Step>
+</Steps>
+
+## Root docker-compose.yml
+
+This is the full content of the root compose file:
+
+```yaml docker-compose.yml
+services:
+  pgsql:
+    image: timescale/timescaledb-ha:pg17
+    volumes:
+      - "./data/postgresql:/var/lib/postgresql"
+    environment:
+      TZ: "Asia/Shanghai"
+      POSTGRES_USER: postgres
+      POSTGRES_DB: IoTSharp
+      POSTGRES_PASSWORD: BrrveCFVAZ6kM6vhjFMd
+    ports:
+      - "5432:5432"
+    networks:
+      - iotsharp-network
+
+  iotsharp:
+    image: maikebing/iotsharp
+    environment:
+      TZ: Asia/Shanghai
+    depends_on:
+      - pgsql
+    links:
+      - pgsql
+    volumes:
+      - "./appsettings.Development.json:/app/appsettings.Development.json"
+      - ./data/security:/app/security
+    ports:
+      - 2927:8080
+      - 1883:1883
+      - 8883:8883
+      - 5683:5683
+      - 5684:5684
+      - 502:502
+    networks:
+      - iotsharp-network
+
+networks:
+  iotsharp-network:
+    driver: bridge
+```
+
+## Exposed ports
+
+| Host port | Container port | Protocol | Purpose              |
+|-----------|----------------|----------|----------------------|
+| 2927      | 8080           | HTTP     | Web UI & REST API    |
+| 1883      | 1883           | TCP      | MQTT (plain)         |
+| 8883      | 8883           | TCP      | MQTT over TLS        |
+| 5683      | 5683           | UDP      | CoAP                 |
+| 5684      | 5684           | UDP      | CoAP over DTLS       |
+| 502       | 502            | TCP      | Modbus TCP           |
+
+## Environment variables
+
+Set these on the `iotsharp` service to control runtime behavior:
+
+| Variable                    | Example value   | Description                                                   |
+|-----------------------------|-----------------|---------------------------------------------------------------|
+| `ASPNETCORE_ENVIRONMENT`    | `Production`    | Selects the matching `appsettings.{Environment}.json` file.   |
+| `ASPNETCORE_URLS`           | `http://+:8080` | Overrides the listening address inside the container.         |
+| `TZ`                        | `Asia/Shanghai` | Sets the container time zone.                                 |
+
+## Volume mounts
+
+| Mount path in container             | Purpose                                                             |
+|-------------------------------------|---------------------------------------------------------------------|
+| `/app/appsettings.Production.json`  | Environment-specific configuration overlay.                         |
+| `/app/security`                     | TLS certificates and ACME working files. Must be writable.          |
+| `/app/.data`                        | SQLite data files (only needed when using the SQLite database).     |
+
+<Warning>
+  Always mount the `security` directory to a named volume or host path. If the container is recreated without this mount, any auto-provisioned TLS certificates are lost.
+</Warning>
+
+## Deployment profiles
+
+The `Deployments/` directory in the repository contains ready-made compose stacks for different infrastructure combinations.
+
+<Tabs>
+  <Tab title="RabbitMQ + MongoDB + InfluxDB">
+    Uses PostgreSQL as the primary database, RabbitMQ for the event bus, a three-node MongoDB replica set, and InfluxDB v2 for telemetry storage.
+
+    ```yaml Deployments/rabbit_mongo_influx/docker-compose.yml
+    services:
+      pgsql:
+        image: postgres
+        container_name: pgsql
+        restart: always
+        volumes:
+          - "./data/postgresql:/var/lib/postgresql/data"
+        environment:
+          TZ: "Asia/Shanghai"
+          POSTGRES_USER: postgres
+          POSTGRES_DB: IoTSharp
+          POSTGRES_PASSWORD: future
+        ports:
+          - "5432:5432"
+        networks:
+          - iotsharp-network
+
+      iotsharp:
+        image: maikebing/iotsharp:latest
+        restart: always
+        container_name: iotsharp
+        environment:
+          ASPNETCORE_ENVIRONMENT: Production
+          TZ: Asia/Shanghai
+        depends_on:
+          - pgsql
+          - mongodb1
+          - mongodb2
+          - mongodb3
+          - rabbitmq
+          - influx
+        volumes:
+          - "./appsettings.Production.json:/app/appsettings.Production.json"
+        ports:
+          - 2927:8080
+          - 1883:1883
+          - 8883:8883
+          - 5683:5683
+          - 5684:5684
+          - 502:502
+        networks:
+          - iotsharp-network
+
+      rabbitmq:
+        image: rabbitmq:management
+        container_name: rabbitmq
+        restart: always
+        hostname: mq
+        ports:
+          - 15672:15672
+          - 5672:5672
+        volumes:
+          - ./data/rabbitmq:/var/lib/rabbitmq
+        environment:
+          - RABBITMQ_DEFAULT_USER=root
+          - RABBITMQ_DEFAULT_PASS=kissme
+        networks:
+          - iotsharp-network
+
+      influx:
+        image: "quay.io/influxdb/influxdb:v2.0.4"
+        restart: always
+        container_name: influx
+        ports:
+          - "8086:8086"
+        volumes:
+          - ./data/influxdb-data:/var/lib/influxdb2
+        networks:
+          - iotsharp-network
+
+    networks:
+      iotsharp-network:
+        driver: bridge
+    ```
+
+    <Note>
+      The full file also includes `pgadmin`, `mongodb2`, `mongodb3`, and an `influxdb_cli` bootstrap container. See `Deployments/rabbit_mongo_influx/docker-compose.yml` in the repository for the complete definition.
+    </Note>
+  </Tab>
+
+  <Tab title="ZeroMQ + sharding (PostgreSQL)">
+    Uses PostgreSQL with the sharding telemetry provider and ZeroMQ as the internal event bus. No external message broker required.
+
+    ```yaml Deployments/zeromq_sharding/docker-compose.yml
+    services:
+      pgsql:
+        image: postgres
+        container_name: pgsql
+        restart: always
+        volumes:
+          - /var/iotsharp/postgresql:/var/lib/postgresql/data
+        environment:
+          TZ: "Asia/Shanghai"
+          POSTGRES_USER: postgres
+          POSTGRES_DB: IoTSharp
+          POSTGRES_PASSWORD: future
+        ports:
+          - "5432:5432"
+        networks:
+          - iotsharp-network
+
+      iotsharp:
+        image: maikebing/iotsharp:latest
+        container_name: iotsharp
+        restart: always
+        environment:
+          - TZ=Asia/Shanghai
+          - ASPNETCORE_ENVIRONMENT=Production
+          - ASPNETCORE_URLS=http://+:80
+        depends_on:
+          - pgsql
+        ports:
+          - 2927:8080
+          - 1883:1883
+          - 8883:8883
+          - 5683:5683
+          - 5684:5684
+          - 5002:5002
+        networks:
+          - iotsharp-network
+
+    networks:
+      iotsharp-network:
+        driver: bridge
+    ```
+  </Tab>
+
+  <Tab title="ZeroMQ + TDengine (taos)">
+    Uses PostgreSQL as the primary store and TDengine (taos) as the time-series telemetry backend.
+
+    ```yaml Deployments/zeromq_taos/docker-compose.yml
+    services:
+      pgsql:
+        image: postgres
+        container_name: pgsql
+        restart: always
+        volumes:
+          - ./postgresql:/var/lib/postgresql/data
+        environment:
+          TZ: "Asia/Shanghai"
+          POSTGRES_USER: postgres
+          POSTGRES_DB: IoTSharp
+          POSTGRES_PASSWORD: future
+        ports:
+          - "5432:5432"
+        networks:
+          - iotsharp-network
+
+      iotsharp:
+        image: maikebing/iotsharp
+        restart: always
+        container_name: iotsharp
+        depends_on:
+          - pgsql
+          - taos
+        volumes:
+          - "./appsettings.Production.json:/app/appsettings.Production.json"
+        ports:
+          - 2927:8080
+          - 1883:1883
+          - 8883:8883
+          - 5683:5683
+          - 5684:5684
+          - 502:502
+        networks:
+          - iotsharp-network
+
+      taos:
+        image: tdengine/tdengine:2.0.12.0
+        restart: always
+        container_name: taos
+        hostname: taos
+        volumes:
+          - "./taos/data:/var/lib/taos"
+          - "./taos/log:/var/log/taos"
+        ports:
+          - 6030:6030
+        networks:
+          - iotsharp-network
+
+    networks:
+      iotsharp-network:
+        driver: bridge
+    ```
+  </Tab>
+</Tabs>
+
+## Upgrading
+
+<Warning>
+  Do not rely on the `latest` tag in production. Pin a specific image tag (e.g., `maikebing/iotsharp:1.x.x`) so upgrades are intentional.
+</Warning>
+
+<Steps>
+  <Step title="Back up your data">
+    Dump the PostgreSQL database and copy the `security` volume to a safe location before pulling a new image.
+
+    ```bash
+    docker exec pgsql pg_dump -U postgres IoTSharp > iotsharp_backup.sql
+    ```
+  </Step>
+
+  <Step title="Pull the new image">
+    ```bash
+    docker compose pull iotsharp
+    ```
+  </Step>
+
+  <Step title="Recreate the container">
+    ```bash
+    docker compose up -d --no-deps iotsharp
+    ```
+  </Step>
+</Steps>

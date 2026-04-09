@@ -1,0 +1,132 @@
+---
+title: "Products and assets"
+description: "Organizing devices with product models and asset hierarchies — defining device types at scale and grouping them into meaningful business structures."
+---
+
+IoTSharp separates the concern of *what a device is* (product) from *where a device belongs* (asset). Products define the standard template for a class of devices. Assets organize the resulting device instances into business-meaningful groupings such as sites, production lines, or buildings.
+
+## Products
+
+**Menu path:** Product Management → Product List
+
+A product is a template that defines the default configuration for a category of devices. When you create a device from a product, it inherits the product's settings automatically — reducing repetitive configuration when onboarding many devices of the same model.
+
+### What a product defines
+
+<CardGroup cols={2}>
+  <Card title="Default device type" icon="microchip">
+    Whether devices of this product are standard devices or gateways.
+  </Card>
+  <Card title="Default identity type" icon="key">
+    The authentication method — Access Token, Username/Password, or X.509 Certificate — pre-selected for new devices.
+  </Card>
+  <Card title="Default timeout" icon="clock">
+    How long IoTSharp waits without a heartbeat before marking a device as offline.
+  </Card>
+  <Card title="Default attributes" icon="list">
+    A set of server-side attribute key-value pairs applied to every device created from this product. These represent the baseline configuration for the device type.
+  </Card>
+  <Card title="Data dictionary" icon="book">
+    A catalog of the telemetry keys and attribute names this product type is expected to report, along with their data types and descriptions.
+  </Card>
+  <Card title="Data mapping design" icon="arrow-right-arrow-left">
+    Optional field-to-key mapping rules for translating raw protocol data (such as Modbus register values) into IoTSharp telemetry key names.
+  </Card>
+</CardGroup>
+
+### Creating a product
+
+<Steps>
+  <Step title="Open the product list">
+    Navigate to **Product Management → Product List** and click **Add Product**.
+  </Step>
+  <Step title="Fill in basic information">
+    Provide a product name, select the default device type (Device or Gateway), choose the default identity type, and set the default timeout in seconds.
+  </Step>
+  <Step title="Define default attributes">
+    Add key-value pairs that should be present on every device of this type at creation time. For example, `firmware_version: 1.0.0` or `region: north`.
+  </Step>
+  <Step title="Configure the data dictionary">
+    Document the telemetry keys this product reports — for example, `temperature` (float), `humidity` (float), `door_open` (boolean). The dictionary is informational but helps downstream rule chain authors know what keys to expect.
+  </Step>
+  <Step title="Set up data mapping (optional)">
+    If the product connects via a gateway with Modbus or OPC UA, define the mapping between raw register addresses or node IDs and the IoTSharp telemetry keys defined in the data dictionary.
+  </Step>
+</Steps>
+
+### Batch device creation
+
+From the product detail page, use the **Batch Create Devices** function to provision multiple devices at once. You provide a list of device names (or a count), and IoTSharp creates each device with all of the product's default configuration applied.
+
+<Tip>
+  Batch creation is the recommended approach for high-volume deployments. Create the product once, validate it with one or two pilot devices, then batch-create the rest to ensure uniform configuration.
+</Tip>
+
+### How products relate to devices
+
+Every device can optionally be linked to a product at creation time. After creation, the product link is informational — changing the product definition does not automatically update existing devices. Use batch creation or manual attribute edits to propagate product definition changes to existing devices.
+
+## Assets
+
+**Menu path:** Asset Management → Asset List
+
+An asset is a logical or physical grouping that can contain devices, gateways, and other assets in a hierarchy. Assets let you model real-world structures — a factory floor, a building, a vehicle fleet — and associate IoTSharp devices with the physical entities they represent.
+
+### What assets are used for
+
+<CardGroup cols={2}>
+  <Card title="Organizational hierarchy" icon="sitemap">
+    Model multi-level structures: campus → building → floor → room, or plant → production line → machine.
+  </Card>
+  <Card title="Device grouping" icon="layer-group">
+    Associate multiple devices with a single asset so you can view all devices for a location in one place.
+  </Card>
+  <Card title="Asset-level alarms" icon="bell">
+    Rule chains can trigger alarms whose originator is an asset rather than an individual device, representing conditions that span the asset as a whole.
+  </Card>
+  <Card title="Business context" icon="building">
+    Express site-level metadata — location, owner, operational status — independently of the devices installed there.
+  </Card>
+</CardGroup>
+
+### Creating an asset
+
+<Steps>
+  <Step title="Open the asset list">
+    Go to **Asset Management → Asset List** and click **Add Asset**.
+  </Step>
+  <Step title="Define the asset">
+    Enter the asset name and any relevant metadata fields. Assets can be created at any level of the hierarchy — there is no required root node.
+  </Step>
+  <Step title="Associate devices">
+    From the asset detail, add the devices and gateways that belong to this asset. A device can belong to multiple assets if the business model requires it.
+  </Step>
+  <Step title="Build the hierarchy">
+    Use the **Asset Designer** to visually connect assets into a parent-child hierarchy. Drag assets onto the canvas and draw containment relationships between them.
+  </Step>
+</Steps>
+
+### Asset designer
+
+The asset designer provides a visual canvas for building and navigating the asset hierarchy. It is useful when managing complex multi-level structures where a flat list does not convey the spatial or organizational relationships between assets.
+
+<Note>
+  Before deleting a device that is associated with one or more assets, you must remove it from those assets first. IoTSharp will return an error listing the assets that still reference the device if you attempt to delete it while associations remain.
+</Note>
+
+## Recommended modeling approach
+
+<Steps>
+  <Step title="Start with products">
+    Before creating any devices, define the product models for each device type you are deploying. This ensures all devices of the same model share consistent default attributes, identity settings, and data definitions.
+  </Step>
+  <Step title="Instantiate devices from products">
+    Create devices by selecting a product as their template. Use batch creation for large fleets. The resulting devices are ready to connect without per-device configuration.
+  </Step>
+  <Step title="Build the asset hierarchy">
+    Create assets that mirror your physical or organizational structure. Start with the top-level asset (e.g., a site or campus) and work downward to individual machines or rooms.
+  </Step>
+  <Step title="Associate devices with assets">
+    Link each device to the appropriate asset. This completes the model and enables asset-level visibility, alarm aggregation, and reporting.
+  </Step>
+</Steps>

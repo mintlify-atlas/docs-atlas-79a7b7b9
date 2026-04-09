@@ -1,0 +1,161 @@
+---
+title: "Installation options"
+description: "Choose the right deployment method for your environment."
+---
+
+IoTSharp can be deployed in several ways. Docker is the recommended approach for most environments because it handles all dependencies and keeps the runtime isolated. The Windows MSI installer suits managed Windows deployments, and the release archive works anywhere you need a self-contained binary drop.
+
+<Tabs>
+  <Tab title="Docker (recommended)">
+    Docker gives you a reproducible environment with PostgreSQL (TimescaleDB), MQTT, CoAP, and Modbus ports all wired up in a single `docker-compose.yml`. It is the fastest path from zero to a running IoTSharp instance.
+
+    **Prerequisites**
+    - Docker Engine 24+ or Docker Desktop
+    - Docker Compose v2
+
+    Copy the official `docker-compose.yml` into a working directory and start the stack:
+
+    ```bash
+    docker compose up -d
+    ```
+
+    The compose file starts two services — a TimescaleDB-backed PostgreSQL instance and the IoTSharp application container:
+
+    ```yaml docker-compose.yml
+    services:
+      pgsql:
+        image: timescale/timescaledb-ha:pg17
+        volumes:
+          - "./data/postgresql:/var/lib/postgresql"
+        environment:
+          TZ: "Asia/Shanghai"
+          POSTGRES_USER: postgres
+          POSTGRES_DB: IoTSharp
+          POSTGRES_PASSWORD: BrrveCFVAZ6kM6vhjFMd
+        ports:
+          - "5432:5432"
+        networks:
+          - iotsharp-network
+
+      iotsharp:
+        image: maikebing/iotsharp
+        environment:
+          TZ: Asia/Shanghai
+        depends_on:
+          - pgsql
+        links:
+          - pgsql
+        volumes:
+          - "./appsettings.Development.json:/app/appsettings.Development.json"
+          - ./data/security:/app/security
+        ports:
+          - 2927:8080   # Web UI and REST API
+          - 1883:1883   # MQTT (plain)
+          - 8883:8883   # MQTT (TLS)
+          - 5683:5683   # CoAP (UDP)
+          - 5684:5684   # CoAP (DTLS)
+          - 502:502     # Modbus TCP
+        networks:
+          - iotsharp-network
+
+    networks:
+      iotsharp-network:
+        driver: bridge
+    ```
+
+    Once the containers are running, open `http://localhost:2927` in your browser. If this is a fresh instance the application redirects you to `/installer` automatically.
+
+    <Tip>
+      Mount your own `appsettings.Development.json` to override the database connection string, JWT settings, and event-bus options without rebuilding the image.
+    </Tip>
+
+    For a full reference on environment variables, volume mounts, and multi-stack compositions see [Docker deployment](/deployment/docker).
+  </Tab>
+
+  <Tab title="Windows MSI installer">
+    The Windows MSI registers IoTSharp as a Windows service and includes a database-configuration dialog during setup. This is the right choice for production Windows Server deployments where you want standard Add/Remove Programs integration.
+
+    **What the installer does**
+    - Copies the application files to the chosen install directory
+    - Prompts for a database template and connection details
+    - Writes `appsettings.<Template>.Installer.json` into the install directory
+    - Registers and starts the `IoTSharp` Windows service automatically
+
+    **Supported database templates during setup**
+
+    | Template | Default port |
+    | --- | --- |
+    | Sqlite (local file) | — |
+    | PostgreSQL | 5432 |
+    | MySQL | 3306 |
+    | SQL Server | 1433 |
+    | Oracle | 1521 |
+    | ClickHouse | 8123 |
+    | Cassandra | 9042 |
+
+    Download the latest `.msi` from the [GitHub Releases](https://github.com/IoTSharp/IoTSharp/releases) page, run it as Administrator, and follow the setup wizard. When the service starts, navigate to `http://localhost:2927` and complete the [installer UI](/getting-started/installer).
+
+    <Note>
+      The MSI setup dialog writes the connection string at install time. If you need to change it later, edit `appsettings.<Template>.Installer.json` in the install directory and restart the service.
+    </Note>
+
+    For service management, firewall rules, and reverse-proxy configuration see [Windows service deployment](/deployment/windows-service).
+  </Tab>
+
+  <Tab title="Linux archive / GitHub Release">
+    The release archive is a self-contained `dotnet publish` output. Use it when you want full control over the install path, need to wrap the binary in your own service definition, or are evaluating a specific build before packaging it as a `.deb` or `.rpm`.
+
+    **Prerequisites**
+    - .NET 10 runtime (`dotnet-runtime-10.0` or `aspnet-runtime-10.0`)
+    - A supported database reachable from the host
+
+    Download the archive from [GitHub Releases](https://github.com/IoTSharp/IoTSharp/releases), extract it, set the environment, and run:
+
+    ```bash
+    # Extract the release archive
+    tar -xzf iotsharp-linux-x64.tar.gz -C /opt/iotsharp
+
+    # Set the environment (controls which appsettings file is loaded)
+    export ASPNETCORE_ENVIRONMENT=PostgreSql
+
+    # Run directly (use a systemd unit for production)
+    dotnet /opt/iotsharp/IoTSharp.dll
+    ```
+
+    Copy and adapt the appropriate `appsettings.<Environment>.json` from the archive to configure your database connection:
+
+    ```json appsettings.PostgreSql.json
+    {
+      "DataBase": "PostgreSql",
+      "ConnectionStrings": {
+        "IoTSharp": "Server=localhost;Database=IoTSharp;Username=postgres;Password=future;Include Error Detail=true;",
+        "TelemetryStorage": "Server=localhost;Database=IoTSharp;Username=postgres;Password=future;Include Error Detail=true;"
+      },
+      "JwtKey": "iotsharpiotsharpiotsharpiotsharpiotsharp",
+      "JwtExpireHours": 3,
+      "JwtIssuer": "IoTSharp.Net",
+      "JwtAudience": "IoTSharp.Net",
+      "EventBusStore": "InMemory",
+      "EventBusMQ": "InMemory",
+      "TelemetryStorage": "Sharding"
+    }
+    ```
+
+    <Warning>
+      Change `JwtKey` to a long random string before exposing IoTSharp to any network. The default value in the repository is a placeholder.
+    </Warning>
+
+    For a systemd unit file and full configuration reference see [Linux service deployment](/deployment/linux-service).
+  </Tab>
+</Tabs>
+
+## Choosing a method
+
+| Situation | Recommended method |
+| --- | --- |
+| First-time evaluation or quick trial | Docker |
+| Production on Windows Server | Windows MSI |
+| Production on Linux | Docker or Linux archive |
+| Custom install path or own packaging | Linux archive |
+
+After deploying, follow the [installer setup](/getting-started/installer) guide to complete the first-run initialization.

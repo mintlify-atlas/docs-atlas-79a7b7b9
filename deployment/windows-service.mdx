@@ -1,0 +1,134 @@
+---
+title: "Windows service deployment"
+description: "Running IoTSharp as a Windows service using the MSI installer."
+---
+
+IoTSharp ships an MSI installer for Windows that registers the application as a Windows service and configures it to start automatically with the operating system.
+
+## Prerequisites
+
+- Windows 10 / Windows Server 2019 or later
+- .NET 10 runtime (bundled in the self-contained MSI installer)
+- Administrator privileges for installation
+
+## Installing via MSI
+
+<Steps>
+  <Step title="Download the installer">
+    Download the latest `IoTSharp-*.msi` from the [GitHub Releases page](https://github.com/IoTSharp/IoTSharp/releases). Choose the `x64` build unless you have a specific reason to use another architecture.
+  </Step>
+
+  <Step title="Run the installer">
+    Double-click the MSI file and follow the setup wizard. The installer:
+
+    - Copies the application files to the chosen installation directory (default: `C:\Program Files\IoTSharp`)
+    - Registers the `IoTSharp` Windows service
+    - Sets the service startup type to **Automatic**
+
+    <Note>
+      The installer requires elevation. Accept the UAC prompt when it appears.
+    </Note>
+  </Step>
+
+  <Step title="Verify the service is registered">
+    Open the Windows Services console (`services.msc`) and confirm that an entry named **IoTSharp** appears in the list.
+
+    Alternatively, use PowerShell:
+
+    ```powershell
+    Get-Service -Name IoTSharp
+    ```
+
+    The expected output shows `Status: Running` and `StartType: Automatic`.
+  </Step>
+
+  <Step title="Open the web UI">
+    Navigate to `http://localhost:2927` in your browser. On a fresh install you are redirected to the Installer page to complete first-time initialization.
+  </Step>
+</Steps>
+
+## Starting and stopping the service
+
+<CodeGroup>
+
+```powershell PowerShell
+# Start the service
+Start-Service -Name IoTSharp
+
+# Stop the service
+Stop-Service -Name IoTSharp
+
+# Restart the service
+Restart-Service -Name IoTSharp
+
+# Check service status
+Get-Service -Name IoTSharp
+```
+
+```bat Command Prompt (admin)
+:: Start the service
+sc start IoTSharp
+
+:: Stop the service
+sc stop IoTSharp
+
+:: Query service status
+sc query IoTSharp
+```
+
+</CodeGroup>
+
+## Working directory and file paths
+
+When running as a Windows service, the process working directory is fixed to the installation directory at startup. This prevents relative path drift and ensures the following files are always resolved correctly relative to the executable:
+
+| Path                  | Contents                                          |
+|-----------------------|---------------------------------------------------|
+| `.data/`              | SQLite database files (if using the SQLite preset) |
+| `security/`           | TLS certificates and ACME working files           |
+| `appsettings.*.json`  | Environment-specific configuration overlays       |
+
+<Warning>
+  Do not move or rename the installation directory after installation. The service registration stores the absolute path to the executable. If you need to relocate the installation, uninstall and reinstall from the new location.
+</Warning>
+
+## Setting the environment
+
+IoTSharp reads `ASPNETCORE_ENVIRONMENT` to select the correct `appsettings.{Environment}.json` file. Set it as a system environment variable before starting the service, or add it to the service definition using `sc.exe`:
+
+```powershell
+# Set the environment variable system-wide (requires a service restart to take effect)
+[System.Environment]::SetEnvironmentVariable("ASPNETCORE_ENVIRONMENT", "Production", "Machine")
+Restart-Service -Name IoTSharp
+```
+
+<Tip>
+  For a clean production setup, place your database connection strings and JWT secrets in `appsettings.Production.json` in the installation directory and set `ASPNETCORE_ENVIRONMENT=Production`.
+</Tip>
+
+## Viewing logs
+
+IoTSharp writes log output to the Windows Application Event Log under the source name `IoTSharp`. Open **Event Viewer** → **Windows Logs** → **Application** and filter by source `IoTSharp`.
+
+You can also tail the structured log from PowerShell:
+
+```powershell
+Get-EventLog -LogName Application -Source IoTSharp -Newest 50
+```
+
+## Uninstalling
+
+Use **Add or Remove Programs** (Settings → Apps) or run the original MSI installer again and choose **Remove**. The uninstaller stops and deregisters the service before removing files.
+
+<Note>
+  The uninstaller does not delete data directories (`.data/`, `security/`). Remove these manually if you want a clean uninstall.
+</Note>
+
+## IoTSharp.Agent system tray companion
+
+The repository also includes **IoTSharp.Agent**, a cross-platform system tray application that complements the Windows service:
+
+- Displays the service status in the system tray
+- Provides a menu entry to open the IoTSharp web UI directly in the browser
+
+IoTSharp.Agent is distributed separately and is not required for the service to function.

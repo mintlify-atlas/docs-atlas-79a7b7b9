@@ -1,0 +1,110 @@
+---
+title: "Platform overview"
+description: "IoTSharp is an open-source industrial IoT platform for device connectivity, digital twin modeling, rule-chain processing, telemetry storage, and multi-tenant operations."
+---
+
+IoTSharp brings together everything you need to build and operate an IoT platform: multi-protocol device access, a unified digital twin model, rule-driven automation, flexible telemetry storage, and multi-tenant user management — all deployable as a single .NET application or containerized service.
+
+## Core capabilities
+
+<CardGroup cols={2}>
+  <Card title="Multi-protocol connectivity" icon="plug">
+    Connect devices and gateways over HTTP, MQTT, and CoAP. The built-in MQTT broker is embedded directly in the application process. CoAP support handles attribute uploads, telemetry pushes, and alarm reporting from constrained devices.
+  </Card>
+  <Card title="Digital twin" icon="cube">
+    Every physical device, gateway, product, and asset has a corresponding twin in IoTSharp. The twin holds latest attribute values, telemetry, connection state, and identity credentials — giving you a single source of truth for each connected object.
+  </Card>
+  <Card title="Rule chains" icon="diagram-project">
+    The visual rule-chain designer lets you define processing pipelines that react to incoming data. Nodes can run scripts, publish alarms, write attributes, forward telemetry, or trigger any registered task executor. A simulator and audit log are built in for testing and traceability.
+  </Card>
+  <Card title="Telemetry storage" icon="database">
+    Choose from relational databases or dedicated time-series engines. IoTSharp supports a single-table mode for simple setups, a sharding mode for high-volume relational storage, and native adapters for InfluxDB, TimescaleDB, TDengine, and more.
+  </Card>
+  <Card title="Multi-tenant management" icon="building">
+    The platform is organized around a three-tier tenant model: system-level administration, tenant-level administration, and customer-level administration. Each role sees only the menus and resources relevant to its scope.
+  </Card>
+  <Card title="Flexible deployment" icon="server">
+    Run IoTSharp as a Docker container, a Windows service, a Linux service, or a standalone binary from a GitHub release. A Windows MSI installer and a desktop tray agent (`IoTSharp.Agent`) are also available for local and on-premises setups.
+  </Card>
+</CardGroup>
+
+## Use cases
+
+<CardGroup cols={2}>
+  <Card title="Device monitoring platform" icon="chart-line">
+    Collect telemetry from sensors and machines, store historical data, and surface live dashboards. Use rule chains to trigger alerts when values exceed thresholds.
+  </Card>
+  <Card title="Industrial gateway and edge access" icon="industry">
+    Deploy IoTSharp behind an edge gateway running Modbus, Bacnet, OPC-UA, or CAN Open. The gateway device type translates field-bus data into the IoTSharp telemetry model.
+  </Card>
+  <Card title="Multi-tenant IoT SaaS" icon="users">
+    Onboard multiple independent tenants, each with their own customers, devices, and rule chains, on a single IoTSharp instance. The role system enforces data isolation between tenants automatically.
+  </Card>
+  <Card title="Rule-driven alarm and automation" icon="bell">
+    React to device events — connection, disconnection, telemetry spikes, inactivity — with automated actions: publish alarms, write back attributes, call external services, or chain into further rule nodes.
+  </Card>
+</CardGroup>
+
+## Product entry points
+
+When you open the application in a browser, you will encounter three main URLs:
+
+| Path | Purpose |
+|------|---------|
+| `/installer` | First-run initialization wizard. Guides you through database connection, admin account creation, and initial configuration. Only accessible before the platform is initialized. |
+| `/login` | Standard sign-in page for all roles. |
+| `/dashboard` | The main console after login. The menu items shown depend on your role. |
+
+<Note>
+  The `/installer` route is only available before the platform has been initialized. After the first setup is complete, it redirects to `/login`.
+</Note>
+
+## Role-based access
+
+IoTSharp's menu and resource visibility are controlled by the user's assigned role. The backend serves role-specific menus from `/api/Menu/GetProfile` at login, so the frontend adapts dynamically to what each user is allowed to see.
+
+<Tabs>
+  <Tab title="SystemAdmin">
+    The highest privilege level. A SystemAdmin can manage the platform itself:
+
+    - **Certificate management** — issue and revoke X.509 certificates used for device identity.
+    - **Tenant list** — create, view, and administer all tenants on the platform.
+    - Access to all lower-role menus within any tenant.
+  </Tab>
+  <Tab title="TenantAdmin">
+    Scoped to a single tenant. A TenantAdmin manages the tenant's operational structure:
+
+    - **Customer list** — create and manage customers that belong to the tenant.
+    - Access to all lower-role menus within the tenant's customers.
+  </Tab>
+  <Tab title="CustomerAdmin">
+    Scoped to a single customer under a tenant. A CustomerAdmin manages users:
+
+    - **User list** — create and manage end users attached to the customer.
+    - Access to all NormalUser menus.
+  </Tab>
+  <Tab title="NormalUser">
+    The everyday operator role. A NormalUser works with the live operational menus:
+
+    - **Devices** — view and manage connected devices and gateways.
+    - **Alarms** — monitor and acknowledge active alarms.
+    - **Rule chains** — design, simulate, and review rule processing pipelines.
+    - **Scenes** — configure automation scenarios.
+    - **Products** — manage device product models and their data mappings.
+    - **Assets** — organize physical and logical assets and their relationships.
+  </Tab>
+</Tabs>
+
+## Platform domain model
+
+IoTSharp organizes connected objects into a hierarchy:
+
+- **Tenant** — the top-level organizational unit. Each tenant operates independently.
+- **Customer** — a business entity within a tenant that owns devices and users.
+- **Device / Gateway** — a physical or virtual connected object. Gateways can proxy multiple downstream devices.
+- **Product** — a device template that defines the expected data fields, commands, and mappings for a class of devices.
+- **Asset** — a logical grouping (machine, line, building, site) that can contain devices and other assets in a graph structure.
+
+<Info>
+  Devices can be assigned an identity using access tokens, username/password credentials, or X.509 certificates. The identity type is configured per device and validated at connection time.
+</Info>

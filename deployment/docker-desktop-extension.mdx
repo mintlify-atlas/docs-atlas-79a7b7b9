@@ -1,0 +1,121 @@
+---
+title: "Docker Desktop extension"
+description: "Running IoTSharp via the Docker Desktop extension for a one-click local setup."
+---
+
+The IoTSharp Docker Desktop extension bundles a complete SQLite-backed IoTSharp instance into a single extension install. It is the fastest way to get a local IoTSharp environment running without manually writing any compose files.
+
+## What the extension provides
+
+- Automatically starts a SQLite-based IoTSharp stack when you install the extension
+- Exposes a dashboard page inside Docker Desktop with direct links to the Web UI and Installer
+- Persists data across container restarts using named Docker volumes
+- Exposes all standard IoTSharp ports on localhost
+
+## Prerequisites
+
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/) 4.15 or later
+- Extensions enabled in Docker Desktop settings
+
+## Extension structure
+
+The extension lives in the `docker-desktop-extension/` directory of the repository:
+
+```text
+docker-desktop-extension/
+├── Dockerfile
+├── metadata.json
+├── ui/
+│   ├── index.html
+│   └── styles.css
+└── vm/
+    └── extension-compose.yml
+```
+
+| File / directory          | Purpose                                                                             |
+|---------------------------|-------------------------------------------------------------------------------------|
+| `Dockerfile`              | Builds the extension image; packages the IoTSharp runtime and the dashboard UI.    |
+| `metadata.json`           | Declares the extension name, icon, and dashboard page to Docker Desktop.           |
+| `ui/index.html`           | The dashboard page shown inside Docker Desktop with port links and documentation.  |
+| `vm/extension-compose.yml`| The Compose stack that starts automatically when the extension is installed.        |
+
+## Installing the extension
+
+<Steps>
+  <Step title="Build the extension image locally">
+    Run the provided PowerShell build script from the root of the repository:
+
+    ```powershell
+    pwsh ./docker-desktop-extension/build-extension.ps1 -ImageName iotsharp/iotsharp-dd-extension:0.1.0
+    ```
+
+    This builds the extension image and tags it as `iotsharp/iotsharp-dd-extension:0.1.0`.
+  </Step>
+
+  <Step title="Install the extension into Docker Desktop">
+    ```bash
+    docker extension install iotsharp/iotsharp-dd-extension:0.1.0
+    ```
+
+    Docker Desktop pulls the image, registers the extension, and starts the IoTSharp stack defined in `vm/extension-compose.yml`.
+  </Step>
+
+  <Step title="Open the extension dashboard">
+    Navigate to the **Extensions** section in the Docker Desktop sidebar and select **IoTSharp**. The dashboard page lists all available endpoints.
+  </Step>
+
+  <Step title="Complete first-time setup">
+    Open `http://localhost:2927/installer` in your browser to run the IoTSharp Installer and finish initialization.
+  </Step>
+</Steps>
+
+## Available endpoints after installation
+
+| Endpoint                          | Address                    |
+|-----------------------------------|----------------------------|
+| Web UI                            | `http://localhost:2927`    |
+| Installer                         | `http://localhost:2927/installer` |
+| MQTT (plain)                      | `localhost:1883`           |
+| MQTT over TLS                     | `localhost:8883`           |
+| CoAP                              | `localhost:5683`           |
+| CoAP over DTLS                    | `localhost:5684`           |
+| Modbus TCP                        | `localhost:1502`           |
+
+## Data persistence
+
+The extension Compose stack creates two named Docker volumes to keep your data across container restarts:
+
+| Volume name             | Contents                                           |
+|-------------------------|----------------------------------------------------|
+| `iotsharp-dd-data`      | SQLite database files (IoTSharp and telemetry).    |
+| `iotsharp-dd-security`  | TLS certificates and ACME working files.           |
+
+The default database template is SQLite, so no external database process is needed.
+
+<Note>
+  To switch from SQLite to PostgreSQL or another database, create an `appsettings.{Environment}.json` override file with your new connection strings. Do not edit the template files inside the extension image directly.
+</Note>
+
+## Removing the extension
+
+```bash
+docker extension rm iotsharp/iotsharp-dd-extension:0.1.0
+```
+
+<Warning>
+  Removing the extension stops the containers but the named volumes (`iotsharp-dd-data` and `iotsharp-dd-security`) are kept. To also delete your data, remove the volumes manually:
+
+  ```bash
+  docker volume rm iotsharp-dd-data iotsharp-dd-security
+  ```
+</Warning>
+
+## Validating the extension image
+
+Before publishing a new extension release, run the Docker Extensions validator:
+
+```bash
+docker extension validate iotsharp/iotsharp-dd-extension:0.1.0
+```
+
+This checks that `metadata.json` is well-formed and that all required files are present in the image.

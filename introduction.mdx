@@ -1,0 +1,63 @@
+---
+title: "IoTSharp Documentation"
+description: "Open-source industrial IoT platform for device connectivity, telemetry collection, rule-chain processing, visualization, and multi-tenant management."
+---
+
+IoTSharp is an open-source industrial IoT platform that brings together device connectivity, telemetry storage, rule-chain automation, and multi-tenant management into a single deployable application. Whether you are connecting a handful of sensors or managing thousands of industrial devices, IoTSharp gives you the tools to collect, process, and act on your data.
+
+<CardGroup cols={2}>
+  <Card title="Quick Start" icon="rocket" href="/getting-started/installation-options">
+    Deploy IoTSharp in minutes using Docker, Windows installer, or a release archive.
+  </Card>
+  <Card title="Platform Overview" icon="sitemap" href="/overview/product-overview">
+    Understand the core concepts: devices, telemetry, rule chains, tenants, and assets.
+  </Card>
+  <Card title="User Guide" icon="book-open" href="/user-guide/dashboard">
+    Navigate the dashboard, manage devices and gateways, build rule chains, and set up alarms.
+  </Card>
+  <Card title="Integrations" icon="plug" href="/integrations/protocols">
+    Connect devices over HTTP, MQTT, and CoAP. Use the REST API and official SDKs.
+  </Card>
+</CardGroup>
+
+## What IoTSharp does
+
+IoTSharp handles the full lifecycle of industrial IoT data:
+
+- **Device connectivity** — accept data from devices and gateways over HTTP, MQTT, and CoAP
+- **Telemetry storage** — persist time-series and relational data across a wide range of databases
+- **Rule-chain processing** — filter, transform, and route data through a visual rule engine
+- **Alarm management** — trigger and track alerts based on device state and telemetry thresholds
+- **Digital twin model** — represent devices, gateways, products, and assets as structured objects
+- **Multi-tenant operations** — isolate customers and users with role-based access control
+
+## Get started in three steps
+
+<Steps>
+  <Step title="Deploy IoTSharp">
+    Choose your deployment method — Docker is the fastest way to get a running instance. See [Installation options](/getting-started/installation-options) for all available methods.
+  </Step>
+  <Step title="Run the installer">
+    On first startup, navigate to `/installer` in your browser to configure the database, create the first tenant, and set up the admin account. See the [Installer guide](/getting-started/installer).
+  </Step>
+  <Step title="Connect your first device">
+    Log in to the dashboard, create a device, and send telemetry over HTTP or MQTT. The [User guide](/user-guide/devices-and-gateways) walks through the full flow.
+  </Step>
+</Steps>
+
+## Key capabilities
+
+<CardGroup cols={2}>
+  <Card title="Rule chains" icon="diagram-project" href="/user-guide/rules-and-scenarios">
+    Design, simulate, and audit data processing pipelines with the visual rule chain designer.
+  </Card>
+  <Card title="Deployment options" icon="server" href="/deployment/docker">
+    Run on Docker, Windows service, or Linux service. Multiple database backends supported.
+  </Card>
+  <Card title="Protocol support" icon="network-wired" href="/integrations/protocols">
+    HTTP, MQTT (with TLS/X.509), CoAP, and gateway-mediated industrial protocols.
+  </Card>
+  <Card title="SDKs" icon="code" href="/integrations/sdks">
+    Use the official .NET HTTP and MQTT SDKs to integrate IoTSharp into your own applications.
+  </Card>
+</CardGroup>

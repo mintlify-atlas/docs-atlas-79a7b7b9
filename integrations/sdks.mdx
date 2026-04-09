@@ -1,0 +1,307 @@
+---
+title: "SDKs"
+description: "Using the official IoTSharp SDKs to connect devices and manage the platform from your applications"
+---
+
+IoTSharp publishes official SDKs for common integration scenarios. Use `IoTSharp.Sdk.Http` when you need to call the management API from an application, and `IoTSharp.Sdk.MQTT` when you need a device to connect over MQTT and stream telemetry.
+
+<CardGroup cols={2}>
+  <Card title="IoTSharp.Sdk.Http" icon="globe">
+    REST client for the IoTSharp management API. Handles login, JWT management, and typed access to all API controllers.
+  </Card>
+  <Card title="IoTSharp.Sdk.MQTT" icon="signal">
+    MQTT client for devices. Supports access-token auth, X.509 mutual TLS, telemetry publish, attribute sync, and RPC handling.
+  </Card>
+</CardGroup>
+
+## IoTSharp.Sdk.Http
+
+`IoTSharp.Sdk.Http` is a generated NSwag client that wraps the entire IoTSharp REST API. It manages the JWT lifecycle so you do not have to handle token headers manually.
+
+### Installation
+
+<CodeGroup>
+
+```bash .NET CLI
+dotnet add package IoTSharp.Sdk.Http --version 1.0.1
+```
+
+```powershell Package Manager
+Install-Package IoTSharp.Sdk.Http -Version 1.0.1
+```
+
+```xml PackageReference
+<PackageReference Include="IoTSharp.Sdk.Http" Version="1.0.1" />
+```
+
+</CodeGroup>
+
+### Authenticate and call the API
+
+The `IoTSharpClient` class handles the full login flow. After `LoginAsync` returns, the underlying `HttpClient` has its `Authorization` header set and is ready for subsequent calls.
+
+```csharp csharp
+using IoTSharp.Sdk.Http;
+
+var client = new IoTSharpClient(new Uri("https://<host>"));
+
+bool ok = await client.LoginAsync("admin@example.com", "YourPassword123");
+if (ok)
+{
+    Console.WriteLine($"Logged in as: {client.MyInfo.Name}");
+    Console.WriteLine($"Roles: {string.Join(", ", client.MyInfo.Roles)}");
+}
+```
+
+The `LoginAsync` method (source: `IoTSharp.SDKs/IoTSharp.Sdk.CSharp/IoTSharpClient.cs:63`):
+
+```csharp csharp
+public async Task<bool> LoginAsync(string username, string password)
+{
+    _act_client = Create<AccountClient>();
+    var apiResultOfLoginResult = await _act_client.LoginAsync(
+        new LoginDto() { UserName = username, Password = password });
+
+    if (apiResultOfLoginResult.Code == (int)ApiCode.Success)
+    {
+        _result = apiResultOfLoginResult.Data;
+        HttpClient.DefaultRequestHeaders.Add(
+            "Authorization", $"Bearer {Token.Access_token}");
+        ApiResultOfUserInfoDto userInfoDto = await _act_client.MyInfoAsync();
+        MyInfo = userInfoDto.Data;
+    }
+    return (bool)(_result?.SignIn.Succeeded);
+}
+```
+
+### Using the static SdkClient helper
+
+`SdkClient` provides a static shared session for applications that maintain a single global connection:
+
+```csharp csharp
+using IoTSharp.Sdk.Http;
+
+SdkClient.BaseURL = "https://<host>";
+
+var accountClient = SdkClient.Create<AccountClient>();
+var session = await accountClient.LoginAsync("admin@example.com", "YourPassword123");
+
+Console.WriteLine($"Token expires: {session.Token.Expires}");
+Console.WriteLine($"Is tenant admin: {session.TenantAdmin}");
+```
+
+The `Session` object exposes role predicates (`session.NormalUser`, `session.CustomerAdmin`, `session.TenantAdmin`, `session.SystemAdmin`) for quick authorization checks in your application code.
+
+### Role properties
+
+After login, `IoTSharpClient` exposes boolean properties for each role (source: `IoTSharp.SDKs/IoTSharp.Sdk.CSharp/IoTSharpClient.cs:21`):
+
+```csharp csharp
+client.NormalUser    // true if user has NormalUser role
+client.CustomerAdmin // true if user has CustomerAdmin role
+client.TenantAdmin   // true if user has TenantAdmin role
+client.SystemAdmin   // true if user has SystemAdmin role
+```
+
+### Create typed API clients
+
+`SdkClient.Create<T>()` and `IoTSharpClient.Create<T>()` instantiate any of the generated API clients (`DevicesClient`, `AlarmsClient`, etc.) with the base URL and HTTP client pre-configured:
+
+```csharp csharp
+// After login via IoTSharpClient:
+var devicesClient = client.Create<DevicesClient>();
+var result = await devicesClient.CustomersAsync(
+    customerId: Guid.Parse("<customer-id>"),
+    offset: 0,
+    limit: 20,
+    onlyActive: false,
+    name: null);
+
+foreach (var device in result.Data.Rows)
+{
+    Console.WriteLine($"{device.Name} — active: {device.Active}");
+}
+```
+
+---
+
+## IoTSharp.Sdk.MQTT
+
+`IoTSharp.Sdk.MQTT` provides an `MQTTClient` that abstracts topic management, authentication, and message routing for IoTSharp's MQTT protocol.
+
+### Installation
+
+<CodeGroup>
+
+```bash .NET CLI
+dotnet add package IoTSharp.Sdk.MQTT --version 1.0.1
+```
+
+```powershell Package Manager
+Install-Package IoTSharp.Sdk.MQTT -Version 1.0.1
+```
+
+```xml PackageReference
+<PackageReference Include="IoTSharp.Sdk.MQTT" Version="1.0.1" />
+```
+
+</CodeGroup>
+
+### Connect with an access token
+
+```csharp csharp
+using IoTSharp.EdgeSdk.MQTT;
+
+var client = new MQTTClient();
+
+bool connected = await client.ConnectAsync(
+    uri: new Uri("mqtt://<host>:1883"),
+    accesstoken: "<device-access-token>");
+
+if (connected)
+{
+    Console.WriteLine("Connected to IoTSharp MQTT broker");
+}
+```
+
+### Connect with X.509 certificates
+
+Download the certificate ZIP from `GET /api/Devices/{deviceId}/DownloadCertificates` and pass it directly to the client. The SDK unpacks `ca.crt`, `client.crt`, and `client.key` automatically (source: `IoTSharp.SDKs/IoTSharp.Sdk.MQTT/MQTTClient.cs:32`):
+
+```csharp csharp
+using IoTSharp.EdgeSdk.MQTT;
+
+var client = new MQTTClient();
+
+bool connected = await client.ConnectAsync(
+    new FileInfo("client_certs.zip"));
+```
+
+The host and port are read from the certificate's Subject Alternative Name URI extension, so no explicit server address is needed when using the downloaded ZIP.
+
+### Publish telemetry
+
+Use `UploadTelemetryDataAsync` to send any serializable object. Pass `"me"` (or omit the device name) to publish on behalf of the connected device:
+
+```csharp csharp
+// Publish for the connected device (topic: devices/me/telemetry)
+await client.UploadTelemetryDataAsync(new
+{
+    temperature = 23.5,
+    humidity = 61.2,
+    timestamp = DateTime.UtcNow
+});
+
+// Publish for a named sub-device (gateway scenario)
+await client.UploadTelemetryDataAsync("sensor-02", new
+{
+    pressure = 1013.25
+});
+```
+
+Source (`IoTSharp.SDKs/IoTSharp.Sdk.MQTT/MQTTClient.cs:254`):
+
+```csharp csharp
+public Task UploadTelemetryDataAsync(string _devicename, object obj)
+{
+    return Client.PublishAsync(
+        new MqttApplicationMessageBuilder()
+            .WithTopic($"devices/{_devicename}/telemetry")
+            .WithPayload(Newtonsoft.Json.JsonConvert.SerializeObject(obj))
+            .Build());
+}
+```
+
+### Upload attributes
+
+```csharp csharp
+await client.UploadAttributeAsync(new
+{
+    firmware_version = "2.1.0",
+    hw_revision = "B"
+});
+```
+
+### Request server-side attributes
+
+```csharp csharp
+client.OnReceiveAttributes += (sender, attr) =>
+{
+    Console.WriteLine($"Received attribute: {attr.KeyName} = {attr.Data}");
+};
+
+await client.RequestAttributes("config_interval", "ota_url");
+```
+
+Internally, the SDK subscribes to `devices/me/attributes/response/<id>` and publishes to `devices/me/attributes/request/<id>` (source: `IoTSharp.SDKs/IoTSharp.Sdk.MQTT/MQTTClient.cs:267`).
+
+### Handle RPC commands
+
+Wire up the `OnExcRpc` event before connecting. When the platform invokes a method on the device, the event fires with the method name and parameters. Publish a reply using `ResponseExecommand`:
+
+```csharp csharp
+client.OnExcRpc += async (sender, rpc) =>
+{
+    Console.WriteLine($"RPC: {rpc.Method}({rpc.Params})");
+
+    // Execute the requested action here...
+
+    await client.ResponseExecommand(new RpcResponse
+    {
+        DeviceId  = rpc.DeviceId,
+        Method    = rpc.Method,
+        ResponseId = rpc.RequestId,
+        Data      = "{\"result\":\"ok\"}"
+    });
+};
+```
+
+The client subscribes to `devices/<device-id>/rpc/request/+/+` on connect and publishes responses to `devices/<device-id>/rpc/response/<method>/<request-id>`.
+
+### Minimal demo
+
+The following is the complete MQTT demo from the SDK repository (`IoTSharp.SDKs/MQTTDemo/Program.cs`):
+
+```csharp csharp
+using IoTSharp.EdgeSdk.MQTT;
+
+var client = new MQTTClient();
+await client.ConnectAsync(new FileInfo(args[0]));
+
+while (true)
+{
+    if (client.IsConnected)
+    {
+        await client.UploadTelemetryDataAsync(new { DateTime.UtcNow });
+        Console.WriteLine(DateTime.UtcNow);
+    }
+    Thread.Sleep(TimeSpan.FromSeconds(5));
+}
+```
+
+Run it by passing the certificate ZIP path as an argument:
+
+```bash shell
+dotnet run -- /path/to/client_certs.zip
+```
+
+---
+
+## Additional packages
+
+Beyond the two primary SDKs, the IoTSharp ecosystem includes extension packages for server-side development:
+
+<CardGroup cols={2}>
+  <Card title="IoTSharp.Extensions" icon="puzzle-piece">
+    Core extension methods used across IoTSharp services. Provides helpers for JSON conversion, data type mapping, and device context utilities.
+  </Card>
+  <Card title="IoTSharp.Extensions.AspNetCore" icon="server">
+    ASP.NET Core integration helpers. Use this when embedding IoTSharp services into your own ASP.NET Core application.
+  </Card>
+  <Card title="IoTSharp.Extensions.EFCore" icon="database">
+    Entity Framework Core extensions for IoTSharp's data model. Required when accessing IoTSharp's database from a custom service or migration.
+  </Card>
+  <Card title="IoTSharp.Contracts" icon="file-contract">
+    Shared contracts, DTOs, and event types. Reference this package to handle IoTSharp event bus messages or to implement custom rule chain nodes.
+  </Card>
+</CardGroup>

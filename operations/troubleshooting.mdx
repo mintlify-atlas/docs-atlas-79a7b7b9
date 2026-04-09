@@ -1,0 +1,339 @@
+---
+title: "Troubleshooting"
+description: "Diagnosing and resolving common IoTSharp issues."
+---
+
+This page covers the most frequently encountered problems when running IoTSharp and the steps to resolve them. Work through each section that matches your symptoms.
+
+## Reading logs
+
+Before diving into specific issues, know where to find log output for your deployment.
+
+<AccordionGroup>
+  <Accordion title="Docker">
+    ```bash
+    # Tail recent output from the running container
+    docker logs --tail 200 -f iotsharp
+
+    # Replace 'iotsharp' with your actual container name or ID
+    docker ps -a --filter "name=iotsharp"
+    ```
+  </Accordion>
+
+  <Accordion title="Windows service">
+    Open **Event Viewer**, then navigate to **Windows Logs → Application**. Filter by source `IoTSharp` or the service name you registered.
+
+    Alternatively, check the application directory for any log files written by Serilog or the default .NET logging provider. The working directory is typically where the service binary is installed.
+  </Accordion>
+
+  <Accordion title="systemd (Linux service)">
+    ```bash
+    # View recent journal entries for the IoTSharp unit
+    journalctl -u iotsharp --since "1 hour ago"
+
+    # Follow live output
+    journalctl -u iotsharp -f
+    ```
+  </Accordion>
+</AccordionGroup>
+
+---
+
+## Common issues
+
+<AccordionGroup>
+
+  <Accordion title="Application will not start">
+    **Symptoms:** The process exits immediately, or you see `CriticalFailure` / unhandled exception output in the log.
+
+    **Steps to diagnose:**
+
+    <Steps>
+      <Step title="Check ASPNETCORE_ENVIRONMENT">
+        The environment name controls which `appsettings.{Environment}.json` file is loaded. If the value is wrong or missing, IoTSharp may load an incorrect or empty configuration.
+
+        ```bash
+        # Docker / Linux
+        echo $ASPNETCORE_ENVIRONMENT
+
+        # PowerShell
+        $env:ASPNETCORE_ENVIRONMENT
+        ```
+
+        Valid values match the database-specific config files in the installation directory: `Sqlite`, `PostgreSql`, `MySql`, `SQLServer`, `Oracle`, `ClickHouse`, `Cassandra`.
+      </Step>
+
+      <Step title="Verify the connection string">
+        Open the active `appsettings.{Environment}.json` (or the override file `appsettings.{Environment}.Installer.json`) and confirm the connection string points to a reachable server with the correct credentials.
+
+        ```json
+        {
+          "ConnectionStrings": {
+            "IoTSharp": "Server=localhost;Port=5432;Database=IoTSharp;Username=postgres;Password=yourpassword;"
+          }
+        }
+        ```
+      </Step>
+
+      <Step title="Check database migration status">
+        If the database schema is missing or out of date, IoTSharp may fail to start. Run migrations manually if needed:
+
+        ```bash
+        dotnet ef database update --project IoTSharp/IoTSharp.csproj
+        ```
+
+        In Docker environments, migrations typically run automatically on startup. Look for `Applying migrations…` lines in the container log.
+      </Step>
+
+      <Step title="Look for port conflicts">
+        IoTSharp uses several ports by default. Ensure none are already in use:
+
+        | Service | Default port |
+        |---------|-------------|
+        | Web UI / API | `2927` (mapped to `8080` in Docker) |
+        | MQTT (plain) | `1883` |
+        | MQTT (TLS) | `8883` |
+        | CoAP | `5683` |
+        | CoAP (secure) | `5684` |
+        | Modbus | `502` |
+
+        ```bash
+        # Linux — check whether port 2927 is already bound
+        ss -tlnp | grep 2927
+        ```
+      </Step>
+    </Steps>
+  </Accordion>
+
+  <Accordion title="Database connection errors">
+    **Symptoms:** `Connection refused`, `Authentication failed`, or `database does not exist` in the startup log.
+
+    **Checklist:**
+
+    - Confirm the database server is running and reachable from the IoTSharp host.
+    - Verify the username and password in the active connection string.
+    - Make sure the target database (`IoTSharp` by default) has been created.
+    - For PostgreSQL, confirm the user has the `CREATE` privilege or that the schema already exists.
+    - If you changed the connection string after the first run, delete any pending EF migration state or re-run `dotnet ef database update`.
+
+    <Note>
+      Do not edit the template `appsettings.PostgreSql.json` directly. Instead, create an override file named `appsettings.PostgreSql.Installer.json` with only the values you want to change. IoTSharp loads this file on top of the template at startup.
+    </Note>
+
+    ```json
+    // appsettings.PostgreSql.Installer.json
+    {
+      "DataBase": "PostgreSql",
+      "ConnectionStrings": {
+        "IoTSharp": "Server=myhost;Port=5432;Database=IoTSharp;Username=myuser;Password=mypassword;Include Error Detail=true;"
+      }
+    }
+    ```
+  </Accordion>
+
+  <Accordion title="MQTT broker not accepting connections">
+    **Symptoms:** Devices cannot connect on port `1883` or `8883`; MQTT clients report connection refused or timeout.
+
+    **Steps to diagnose:**
+
+    <Steps>
+      <Step title="Confirm the MQTT broker is listening">
+        ```bash
+        # Linux
+        ss -tlnp | grep 1883
+
+        # Windows PowerShell
+        netstat -ano | findstr 1883
+        ```
+
+        If no process is listening, check the IoTSharp startup log for MQTT broker initialisation errors.
+      </Step>
+
+      <Step title="Check firewall rules">
+        Ensure that port `1883` (and `8883` for TLS connections) is open on any host or network firewall between the device and the server.
+
+        ```bash
+        # Linux — allow MQTT through ufw
+        ufw allow 1883/tcp
+        ufw allow 8883/tcp
+        ```
+      </Step>
+
+      <Step title="Review the MqttBroker configuration">
+        In your active `appsettings.{Environment}.json`, confirm the broker block matches your intent:
+
+        ```json
+        "MqttBroker": {
+          "Port": 1883,
+          "TlsPort": 8883,
+          "EnableTls": false,
+          "Certificate": null,
+          "SslProtocol": 0
+        }
+        ```
+
+        If `EnableTls` is `true`, a valid certificate path must be provided. An invalid or missing certificate will prevent the broker from starting.
+      </Step>
+
+      <Step title="Test with an MQTT client">
+        Use a tool such as `mosquitto_pub` or MQTT Explorer to verify connectivity independently:
+
+        ```bash
+        mosquitto_pub -h localhost -p 1883 -t test/ping -m hello
+        ```
+      </Step>
+    </Steps>
+  </Accordion>
+
+  <Accordion title="Installer page is not showing (or you are always redirected to /installer)">
+    **Always redirecting to `/installer`:**
+
+    IoTSharp redirects to `/installer` when it detects that the first-run initialisation has not been completed — meaning no tenant or admin account exists in the database. This usually means one of:
+
+    - The installer form was submitted but the database write failed silently. Check the log for errors at the time of submission.
+    - The wrong database is configured, so IoTSharp cannot find the initialised data.
+    - The database was wiped or re-created after initialisation.
+
+    Check the `ConnectionStrings` in your active config, run the installer at `http://localhost:2927/installer`, and watch the browser network tab for any `4xx` or `5xx` response from the submit endpoint.
+
+    **Installer page is not showing at all:**
+
+    If the application starts but the `/installer` route returns 404 or redirects to the login page, the instance has already been initialised. Use the admin credentials you configured during first run to log in.
+
+    <Tip>
+      If you have lost the admin password, connect directly to the database and reset the password hash in the `AspNetUsers` table, then restart IoTSharp.
+    </Tip>
+  </Accordion>
+
+  <Accordion title="Device data is not appearing in the dashboard">
+    **Symptoms:** Devices show as online, but the telemetry timeline is empty or stale.
+
+    **Checklist:**
+
+    <Steps>
+      <Step title="Verify the telemetry endpoint is receiving data">
+        Send a test payload directly to the HTTP telemetry endpoint and inspect the response:
+
+        ```bash
+        curl -X POST http://localhost:2927/api/v1/{accessToken}/telemetry \
+          -H "Content-Type: application/json" \
+          -d '{"temperature": 25.0}'
+        ```
+
+        A `200 OK` response confirms the server accepted the data. A `401` means the access token is wrong.
+      </Step>
+
+      <Step title="Check rule chain bindings">
+        Rule chains can filter, transform, or discard messages. Open the rule chain designer and audit each node in the chain assigned to your device or product. A misconfigured filter node is the most common cause of silently dropped telemetry.
+      </Step>
+
+      <Step title="Confirm telemetry storage configuration">
+        The `TelemetryStorage` key in `appsettings.{Environment}.json` controls where time-series data is written. If the storage backend (for example, InfluxDB or a separate SQLite file) is unavailable, writes will fail without surfacing a visible error to the device.
+
+        ```json
+        "TelemetryStorage": "Sharding"
+        ```
+
+        Check that the telemetry storage connection string is also correct when using a separate backend.
+      </Step>
+
+      <Step title="Review protocol gateway mappings">
+        For MQTT or CoAP devices routed through a gateway, verify that the gateway-to-device mapping is correct in the platform. A wrong mapping means data arrives but is attributed to the wrong device or discarded.
+      </Step>
+    </Steps>
+  </Accordion>
+
+  <Accordion title="JWT authentication errors">
+    **Symptoms:** API calls return `401 Unauthorized` with a message like `invalid token`, `signature validation failed`, or `token expired`.
+
+    **Common causes:**
+
+    | Problem | Fix |
+    |---------|-----|
+    | `JwtKey` is too short | The key must be at least 32 characters. The default `iotsharpiotsharpiotsharpiotsharpiotsharp` satisfies this; do not shorten it. |
+    | `JwtIssuer` or `JwtAudience` mismatch | Both the server and any external client must use the same issuer and audience values. Defaults are `IoTSharp.Net`. |
+    | Token expired | The default `JwtExpireHours` is `3`. Clients must re-authenticate once the token expires. |
+    | Clock skew between client and server | Ensure system clocks are synchronised (NTP). A skew of more than a few minutes will invalidate otherwise correct tokens. |
+
+    Review and align these fields in your active `appsettings.json`:
+
+    ```json
+    {
+      "JwtKey": "iotsharpiotsharpiotsharpiotsharpiotsharp",
+      "JwtExpireHours": 3,
+      "JwtIssuer": "IoTSharp.Net",
+      "JwtAudience": "IoTSharp.Net"
+    }
+    ```
+
+    <Warning>
+      Change `JwtKey` to a long, random secret string in production. Do not use the default value in any environment that is publicly accessible.
+    </Warning>
+  </Accordion>
+
+  <Accordion title="Health check is failing or reporting degraded status">
+    IoTSharp exposes a health check endpoint and a UI dashboard.
+
+    | Endpoint | Description |
+    |----------|-------------|
+    | `/healthz` | JSON health check response (used by monitoring tools) |
+    | `/healthchecks-ui` | Browser UI showing check history and status |
+
+    **To investigate a failing check:**
+
+    <Steps>
+      <Step title="Open the health check UI">
+        Navigate to `http://localhost:2927/healthchecks-ui` in a browser. The UI lists each registered check (database, disk, caching backend) with its last result and history.
+      </Step>
+
+      <Step title="Inspect the JSON response">
+        ```bash
+        curl -s http://localhost:2927/healthz | python3 -m json.tool
+        ```
+
+        Each entry in the `entries` array includes a `status` (`Healthy`, `Degraded`, or `Unhealthy`) and a `description` that names the failing component.
+      </Step>
+
+      <Step title="Act on the failing component">
+        - **Database** — check connectivity and credentials (see the database connection errors section above).
+        - **Disk storage** — confirm sufficient free space on the volume hosting the data directory.
+        - **Redis / caching** — verify the Redis host is reachable and the connection string in `CachingUseRedisHosts` is correct.
+      </Step>
+    </Steps>
+
+    <Note>
+      The health check UI stores execution history in its own internal database. If the UI itself is inaccessible, confirm that `app.UseHealthChecksUI()` is active and that no middleware is blocking the `/healthchecks-ui` route.
+    </Note>
+  </Accordion>
+
+  <Accordion title="Windows service fails to start">
+    **Symptoms:** The service enters a stopped state immediately after being started from the Services control panel or `sc start`.
+
+    **Checklist:**
+
+    - Open **Event Viewer → Windows Logs → Application** and look for the most recent error from the IoTSharp service source.
+    - Confirm the service account has read and write access to the installation directory, including the `.data/` subdirectory used by SQLite.
+    - Verify that the `ASPNETCORE_ENVIRONMENT` system environment variable is set correctly for the service account. User-level variables are not visible to services running as LocalSystem.
+    - If a certificate or SQLite database file is referenced by the configuration, confirm the full path is correct and the file exists.
+    - Run the executable directly from a command prompt with the same working directory to see console output before registering it as a service:
+
+      ```powershell
+      cd "C:\Program Files\IoTSharp"
+      .\IoTSharp.exe
+      ```
+  </Accordion>
+
+</AccordionGroup>
+
+---
+
+## Still stuck?
+
+If none of the above resolves your issue, collect the following before asking for help:
+
+1. The full startup log (from first line to the crash or first error).
+2. The active `appsettings.{Environment}.json` with any secrets redacted.
+3. The value of `ASPNETCORE_ENVIRONMENT`.
+4. Your deployment method (Docker, Windows service, Linux service, or self-hosted).
+
+Report issues at the [IoTSharp GitHub repository](https://github.com/IoTSharp/IoTSharp/issues).

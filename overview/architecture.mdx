@@ -1,0 +1,227 @@
+---
+title: "System architecture"
+description: "How IoTSharp is structured across its frontend, application, data, and rule-processing layers."
+---
+
+IoTSharp is a layered .NET application. The frontend Vue console, the ASP.NET Core backend, the protocol servers, the rule engine, and the storage adapters are all deployed together as a single host process — or split across containers depending on your deployment model.
+
+## Layers at a glance
+
+```
+┌─────────────────────────────────────────────────────────┐
+│                    Frontend layer                        │
+│              Vue 3 console (ClientApp)                   │
+│         Menu served from /api/Menu/GetProfile            │
+├─────────────────────────────────────────────────────────┤
+│                   Application layer                      │
+│   ASP.NET Core (.NET 10)  ·  MQTT broker  ·  CoAP       │
+│   REST API  ·  MCP server  ·  Health checks              │
+├─────────────────────────────────────────────────────────┤
+│               Rule & event processing layer              │
+│   FlowRuleEngine  ·  EventBus (CAP / Shashlik)           │
+│   Quartz scheduler  ·  Script engines  ·  Task executors │
+├─────────────────────────────────────────────────────────┤
+│                      Data layer                          │
+│   Relational DB (EF Core)  ·  Time-series storage        │
+│   Caching (Memory / Redis / LiteDB)  ·  Blob storage     │
+└─────────────────────────────────────────────────────────┘
+```
+
+## Frontend layer
+
+The `ClientApp` directory contains the Vue 3 management console. It is compiled and served as static files by the ASP.NET Core host.
+
+**Dynamic menu delivery** — after login, the frontend calls `/api/Menu/GetProfile` to retrieve the menu items the current user is allowed to see. This means the sidebar is fully server-driven: adding a new role or changing permissions on the backend immediately affects what users see without a frontend rebuild.
+
+**Pages outside the main menu** — several views exist but are not listed in the standard sidebar navigation. These hidden pages are accessed by direct URL:
+
+- Personal profile / account settings
+- Rule-chain designer
+- Rule-chain simulator
+- Gateway designer
+- Asset designer
+- Installer (`/installer`)
+
+<Tip>
+  The rule-chain designer and simulator are intentionally hidden from the main nav to avoid accidental access by operators. Link to them from documentation or contextual buttons in the rule-chain list view.
+</Tip>
+
+## Application layer
+
+The `IoTSharp` project is an ASP.NET Core web application targeting .NET 10. It serves as:
+
+- The HTTP API host for the Vue console and external integrations.
+- A Windows Service or Linux Service when deployed as a background process.
+- The embedded MQTT broker host (MQTTnet, mapped to `/mqtt`).
+- A CoAP server (`CoAPService`) for constrained device connectivity.
+- An MCP (Model Context Protocol) server, accessible at `/mcp/{api_key}`, enabling AI assistant integrations.
+- A health-check endpoint at `/healthz` with a UI at `/healthchecks-ui`.
+
+### Key controllers
+
+The REST API exposes controllers for:
+
+| Area | Examples |
+|------|---------|
+| Identity and access | Login, token refresh, user management, role assignment |
+| Tenant management | Tenants, customers, certificate management |
+| Device operations | Devices, gateways, device identity, RPC |
+| Data | Telemetry upload and query, attribute read/write, alarms |
+| Platform config | Rule chains, scenes, products, assets, schedulers |
+| Menu | `/api/Menu/GetProfile` — role-aware menu delivery |
+
+### Protocol endpoints
+
+| Protocol | Endpoint / port | Notes |
+|----------|----------------|-------|
+| HTTP/HTTPS | Configured port | REST API and Vue console |
+| MQTT | `/mqtt` (WebSocket) or port 1883 (TCP) | Built-in MQTTnet broker |
+| CoAP | UDP port 5683 | Handles attributes, telemetry, and alarms |
+| MCP | `/mcp/{api_key}` | Stateless HTTP transport for AI tool calls |
+
+## Data layer
+
+### Relational databases
+
+The primary application data (devices, tenants, rules, alarms, attributes) is stored in a relational database configured via `DataBase` in `appsettings.json`. IoTSharp uses Entity Framework Core and supports the following engines:
+
+<CardGroup cols={2}>
+  <Card title="PostgreSQL" icon="database">
+    Default and recommended for production. Full feature support including sharding-based telemetry storage and TimescaleDB.
+  </Card>
+  <Card title="MySQL" icon="database">
+    Fully supported for both application data and sharded telemetry storage.
+  </Card>
+  <Card title="SQL Server" icon="database">
+    Fully supported for both application data and sharded telemetry storage.
+  </Card>
+  <Card title="Oracle" icon="database">
+    Fully supported for application data and sharded telemetry storage.
+  </Card>
+  <Card title="SQLite" icon="database">
+    Suitable for local development and single-node deployments. Supported for sharded telemetry storage.
+  </Card>
+  <Card title="Cassandra" icon="database">
+    Supported for application data. Telemetry is stored in `SingleTable` mode when Cassandra is selected.
+  </Card>
+  <Card title="ClickHouse" icon="database">
+    Supported for application data. Telemetry is stored in `SingleTable` mode when ClickHouse is selected.
+  </Card>
+  <Card title="InMemory" icon="database">
+    For testing and ephemeral scenarios. Data is not persisted. Telemetry is stored in `SingleTable` mode.
+  </Card>
+</CardGroup>
+
+### Time-series storage
+
+Telemetry data can be stored separately from the main relational database using a dedicated time-series engine. Configure the `TelemetryStorage` setting in `appsettings.json`:
+
+| Value | Storage engine | Notes |
+|-------|---------------|-------|
+| `SingleTable` | Same relational DB as application data | Default. Simple setup, no extra dependency. |
+| `Sharding` | Same relational DB, sharded by time | Tables are partitioned per minute / hour / day / month / year. |
+| `InfluxDB` | InfluxDB | Requires an InfluxDB instance and org/bucket/token connection string. |
+| `TimescaleDB` | TimescaleDB (PostgreSQL extension) | Requires a PostgreSQL + TimescaleDB setup. |
+| `Taos` | TDengine | Uses the TDengine REST API connection string. |
+| `IoTDB` | Apache IoTDB | Requires an Apache IoTDB instance. |
+| `PinusDB` | PinusDB | Requires a PinusDB instance. |
+
+<Info>
+  When `InMemory`, `Cassandra`, or `ClickHouse` is selected as the primary database, IoTSharp automatically switches `TelemetryStorage` to `SingleTable` because those engines do not support the sharding layer.
+</Info>
+
+### Caching
+
+The caching layer is used for rule-chain resolution, session state, and other hot-path data. Three backends are supported, selected via `CachingUseIn`:
+
+- **InMemory** — default, in-process cache. No external dependency.
+- **Redis** — distributed cache for multi-instance deployments.
+- **LiteDB** — embedded document store used as a local persistent cache.
+
+### Blob storage
+
+File uploads (e.g., firmware, attachments) are stored via the `Storage.Net` abstraction. The default is a local disk path under the user profile directory. The connection string can be changed to point at any Storage.Net-compatible backend.
+
+## Rule and event processing layer
+
+### FlowRuleEngine
+
+The `IoTSharp.FlowRuleEngine` project implements the rule-chain execution engine. When a device event arrives (telemetry, attribute, alarm, connect, disconnect), it is dispatched to the rule engine through the event bus. The engine evaluates the matching rule chain and executes each node in sequence.
+
+**Built-in node types include:**
+
+- Script evaluation (via configurable script engines)
+- Alarm creation and acknowledgment
+- Attribute write-back to devices
+- Telemetry forwarding
+- Custom task executors (e.g., `PublishAttributeDataTask`, `PublishTelemetryDataTask`, `PublishAlarmDataTask`)
+
+**Rule-chain audit** — every rule execution is logged. The audit view in the console lets you replay and inspect what happened for any incoming message.
+
+### Event bus
+
+The event bus decouples device data ingestion from rule processing. Two frameworks are supported, selected via `EventBus` in `appsettings.json`:
+
+| Framework | Notes |
+|-----------|-------|
+| `CAP` | DotNetCore.CAP — supports RabbitMQ, Kafka, NATS, Pulsar, Redis Streams, Amazon SQS, Azure Service Bus, ZeroMQ, and in-memory transport. |
+| `Shashlik` | Alternative event bus implementation. Supports the same storage/transport combination surface. |
+
+Event bus storage backends (for outbox / inbox patterns) include PostgreSQL, MySQL, SQL Server, MongoDB, LiteDB, and InMemory.
+
+### Scheduler
+
+`Quartz.NET` is embedded and used for scheduled rule execution, periodic data collection tasks, and time-based automations. Jobs are discovered automatically via assembly scanning.
+
+## Key projects and NuGet packages
+
+### Internal projects
+
+| Project | Role |
+|---------|------|
+| `IoTSharp` | Main ASP.NET Core host — Startup, controllers, middleware |
+| `IoTSharp.Data` | EF Core models: Device, Tenant, Customer, Asset, FlowRule, Alarm, TelemetryData, etc. |
+| `IoTSharp.Data.Storage` | Relational DB configuration extensions (MySQL, PostgreSQL, SQL Server, Oracle, SQLite, Cassandra, ClickHouse, InMemory) |
+| `IoTSharp.Data.TimeSeries` | Time-series storage adapters (EF, Sharding, InfluxDB, TDengine, TimescaleDB, IoTDB, PinusDB) |
+| `IoTSharp.Contracts` | Shared enums and settings: `AppSettings`, `DataBaseType`, `TelemetryStorage`, `UserRole`, `EventType`, etc. |
+| `IoTSharp.EventBus` | Event bus abstraction and registration |
+| `IoTSharp.EventBus.CAP` | CAP-based event bus implementation |
+| `IoTSharp.EventBus.Shashlik` | Shashlik-based event bus implementation |
+| `IoTSharp.FlowRuleEngine` | Rule-chain processor and flow execution engine |
+| `IoTSharp.Interpreter` | Script engine host for rule node evaluation |
+| `IoTSharp.TaskActions` | Built-in task executors for rule chain output actions |
+| `IoTSharp.Gateways` | Gateway protocol adapters (RawData, KepServerEx) |
+| `IoTSharp.McpTools` | MCP tool, resource, and prompt definitions for AI assistant integration |
+| `ClientApp` | Vue 3 frontend console |
+| `IoTSharp.Agent` | Windows desktop tray agent |
+| `IoTSharp.Installer.Windows` | Windows MSI installer project |
+
+### Ecosystem NuGet packages
+
+| Package | Purpose |
+|---------|---------|
+| `IoTSharp.Sdk.Http` | HTTP client SDK for device-side telemetry and attribute upload |
+| `IoTSharp.Sdk.MQTT` | MQTT client SDK for device-side connectivity |
+| `IoTSharp.Extensions` | General-purpose extension methods |
+| `IoTSharp.Extensions.AspNetCore` | ASP.NET Core integration helpers |
+| `IoTSharp.Extensions.EFCore` | Entity Framework Core extensions |
+| `IoTSharp.Extensions.QuartzJobScheduler` | Quartz job scheduler integration |
+| `IoTSharp.HealthChecks.*` | Health check providers for platform dependencies |
+| `IoTSharp.X509Extensions` | X.509 certificate helpers for device identity |
+
+## Delivery modes
+
+<CardGroup cols={2}>
+  <Card title="Docker image" icon="docker">
+    Published to Docker Hub (`maikebing/iotsharp`). Use `docker-compose.yml` for a full stack including the database.
+  </Card>
+  <Card title="GitHub release binary" icon="github">
+    Self-contained binaries published on each release. Run directly on Windows or Linux without installing .NET separately.
+  </Card>
+  <Card title="Windows MSI installer" icon="windows">
+    `IoTSharp.Installer.Windows` produces an MSI that registers IoTSharp as a Windows service and guides through initial configuration.
+  </Card>
+  <Card title="Linux / Windows service" icon="terminal">
+    The main binary can be registered as a systemd service on Linux or a Windows Service, with configuration managed via `appsettings.json`.
+  </Card>
+</CardGroup>
